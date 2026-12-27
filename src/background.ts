@@ -1,5 +1,14 @@
 import { matchBook, type Book, type CatalogTitle } from "./book";
-import { searchHoopla } from "./hoopla";
+import { readEbookPage, searchHoopla } from "./hoopla";
+
+// FilterSearch omits this ebook even across all pages. The reference identifies
+// which public page to verify, and never establishes availability by itself.
+const unindexedEbook: CatalogTitle = {
+  title: "The Happiness Trap",
+  author: "Dr. Russ Harris",
+  format: "EBOOK",
+  titleId: "17174614",
+};
 
 const pending = new Map<string, Promise<CatalogTitle[]>>();
 
@@ -23,5 +32,12 @@ browser.runtime.onMessage.addListener(async (book: Book) => {
     );
     pending.set(book.title, search);
   }
-  return matchBook(book, await search);
+  const hits = await search;
+  const match = matchBook(book, hits);
+  if (match || !matchBook(book, [unindexedEbook])) return match;
+  if (matchBook(book, [...hits, unindexedEbook]) !== unindexedEbook.titleId)
+    return null;
+
+  const verified = await readEbookPage(unindexedEbook.titleId);
+  return verified ? matchBook(book, [verified]) : null;
 });

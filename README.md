@@ -1,6 +1,6 @@
 # Hoopla for Libby
 
-This Firefox Manifest V3 extension checks Hoopla when you open an ebook or audiobook on [Libby](https://libbyapp.com/). It adds a Hoopla row below Borrow or Place Hold. **Available** opens the title in a new tab. **Lookup failed** retries on click. **Checking…** and **Not Found** are disabled.
+This Firefox Manifest V3 extension checks Hoopla when you open an ebook or audiobook on [Libby](https://libbyapp.com/). It adds a Hoopla row below Borrow, Place Hold or Notify Me. **Available** opens the title in a new tab. **Lookup failed** retries on click. **Checking…** and **Not Found** are disabled.
 
 The extension sends the displayed title to Hoopla. It compares author and format locally. It uses anonymous requests and needs no Hoopla account or configuration.
 
@@ -29,15 +29,16 @@ The private reference captures in `test-data/` are ignored by Git and unnecessar
 
 ## Integration
 
-The content script watches Libby for navigation and reads the visible `.screen-title-details` outside hidden views. Both saved pages use these selectors.
+The content script watches Libby for navigation and reads the visible `.screen-title-details` outside hidden views.
 
-| Field          | Selector                                                                                                                   |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Title          | `h1.screen-title-details-title`                                                                                            |
-| Author         | `.screen-title-details-attribution`                                                                                        |
-| Ebook          | `.screen-title-details-jacket > .cover-box.data-format_book`                                                               |
-| Audiobook      | `.screen-title-details-jacket > .cover-box.data-format_audiobook`                                                          |
-| Primary action | `.title-details-actions-list > .title-actions-item > a[href*="/request"] span[role="text"]` with text Borrow or Place Hold |
+| Field          | Selector                                                                                                                               |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Title          | `h1.screen-title-details-title`                                                                                                        |
+| Author         | `.screen-title-details-attribution`                                                                                                    |
+| Ebook          | `.screen-title-details-jacket > .cover-box.data-format_book`                                                                           |
+| Audiobook      | `.screen-title-details-jacket > .cover-box.data-format_audiobook`                                                                      |
+| Primary action | `.title-details-actions-list > .title-actions-item > a[href*="/request"] span[role="text"]` with text Borrow or Place Hold             |
+| Notify Me      | `.title-details-actions-list > .title-actions-item > button > span[role="text"]` with text Notify Me, verified on the live detail page |
 
 The row uses Libby's `title-actions-item` and `halo` classes. The observer debounces changes for 80 ms. A response updates the row only if it still belongs to the displayed book.
 
@@ -61,7 +62,8 @@ The matcher requires the same format and normalized author. It prefers an exact 
 
 - Available means a catalog match. Library eligibility, borrowing limits and copy availability depend on the patron's library.
 - The search covers the first 48 hits. Different author credits, ambiguous editions or titles outside that page can yield Not Found.
-- Detection depends on English action labels and the observed Libby layout. Pages without Borrow or Place Hold have no row.
+- Detection depends on English action labels and the observed Libby layout.
+- Hoopla search omitted _The Happiness Trap_ by Russ Harris across all 124 results. For this ebook only, the extension checks Hoopla's public title page for ID 17174614 and verifies the title, author and format before showing Available.
 
 ## Manual checks
 

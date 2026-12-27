@@ -1,7 +1,8 @@
+// @vitest-environment jsdom
 import { it, expect, vi } from "vitest";
 import type { Book } from "../src/book";
 
-it("shares concurrent searches, retries errors and reuses session results after restart", async () => {
+async function startBackground(request: typeof fetch) {
   const cache: Record<string, unknown> = {};
   let lookup!: (book: Book) => Promise<string | null>;
   vi.stubGlobal("browser", {
@@ -19,6 +20,73 @@ it("shares concurrent searches, retries errors and reuses session results after 
       },
     },
   });
+  vi.stubGlobal("fetch", request);
+  vi.resetModules();
+  await import("../src/background");
+  return (book: Book) => lookup(book);
+}
+
+it("verifies The Happiness Trap on Hoopla when FilterSearch omits the ebook", async () => {
+  const book: Book = {
+    title: "The Happiness\u00a0Trap",
+    author: "Russ Harris",
+    format: "EBOOK",
+  };
+  const metadata = {
+    "@type": "Book",
+    name: "The Happiness Trap",
+    author: [{ name: "Dr. Russ Harris" }],
+    bookFormat: "https://schema.org/EBook",
+    url: "https://www.hoopladigital.com/ebook/the-happiness-trap/17174614",
+  };
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        data: {
+          search: {
+            found: 124,
+            hits: [
+              {
+                title: "Spontaneous Happiness",
+                primaryArtist: { name: "Andrew Weil, M. D." },
+                kind: { name: "EBOOK" },
+                titleId: "13259814",
+              },
+            ],
+          },
+        },
+      }),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        `<script type="application/ld+json">${JSON.stringify(metadata)}</script>`,
+      ),
+    );
+  const lookup = await startBackground(request);
+  try {
+    expect(await lookup({ ...book, format: "AUDIOBOOK" })).toBeNull();
+    expect(await lookup({ ...book, author: "Another Harris" })).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await lookup(book)).toBe("17174614");
+    expect(request).toHaveBeenLastCalledWith(
+      "https://www.hoopladigital.com/title/17174614",
+      expect.objectContaining({ credentials: "omit" }),
+    );
+    request.mockResolvedValueOnce(new Response("", { status: 404 }));
+    expect(await lookup(book)).toBeNull();
+    request.mockResolvedValueOnce(
+      new Response(
+        `<script type="application/ld+json">${JSON.stringify({ ...metadata, author: [{ name: "Another Harris" }] })}</script>`,
+      ),
+    );
+    expect(await lookup(book)).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shares concurrent searches, retries errors and reuses session results after restart", async () => {
   const book: Book = {
     title: "The Calamity Club",
     author: "Kathryn Stockett",
@@ -36,9 +104,8 @@ it("shares concurrent searches, retries errors and reuses session results after 
     .mockResolvedValueOnce(
       Response.json({ data: { search: { found: 1, hits: [hit] } } }),
     );
-  vi.stubGlobal("fetch", request);
+  const lookup = await startBackground(request);
   try {
-    await import("../src/background");
     await expect(lookup(book)).rejects.toThrow("Offline");
     expect(
       await Promise.all([lookup(book), lookup({ ...book, format: "EBOOK" })]),

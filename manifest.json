@@ -9,7 +9,10 @@
       "data_collection_permissions": { "required": ["websiteContent"] }
     }
   },
-  "host_permissions": ["https://patron-api-gateway.hoopladigital.com/*"],
+  "host_permissions": [
+    "https://patron-api-gateway.hoopladigital.com/*",
+    "https://www.hoopladigital.com/*"
+  ],
   "permissions": ["storage"],
   "background": { "scripts": ["background.js"] },
   "content_scripts": [

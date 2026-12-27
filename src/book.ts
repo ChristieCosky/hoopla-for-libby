@@ -21,14 +21,32 @@ function mainTitle(title: string) {
   return normalize(title.split(/:|[—–]|\s-\s/)[0]);
 }
 
+function normalizeAuthor(name: string) {
+  return normalize(name)
+    .replace(/^(?:dr|doctor|prof|professor) /, "")
+    .replace(/ (?:m ?d|ph ?d|edd|psyd|dds|rn)$/, "");
+}
+
+function sameAuthor(first: string, second: string) {
+  if (first === second) return true;
+  // Allow an omitted middle initial, but keep conflicting initials distinct.
+  const middleInitial = /^(.+) \p{L} (\S+)$/u;
+  return (
+    first.replace(middleInitial, "$1 $2") === second ||
+    second.replace(middleInitial, "$1 $2") === first
+  );
+}
+
 export function matchBook(book: Book, hits: CatalogTitle[]): string | null {
   const title = normalize(book.title);
-  const author = normalize(book.author);
+  const author = normalizeAuthor(book.author);
   const main = mainTitle(book.title);
   if (!title || !author) return null;
 
   const candidates = hits.filter(
-    (hit) => hit.format === book.format && normalize(hit.author) === author,
+    (hit) =>
+      hit.format === book.format &&
+      sameAuthor(author, normalizeAuthor(hit.author)),
   );
   const exact = candidates.filter((hit) => normalize(hit.title) === title);
   // Only drop a subtitle when one side is the complete main title.

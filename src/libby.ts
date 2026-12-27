@@ -20,7 +20,7 @@ export function readDetail() {
       ? "AUDIOBOOK"
       : undefined;
   const action = detail.querySelector(
-    '.title-details-actions-list > .title-actions-item > a[href*="/request"] span[role="text"]',
+    '.title-details-actions-list > .title-actions-item > :is(a[href*="/request"], button) > span[role="text"]',
   );
   const anchor = action?.closest("li");
   if (
@@ -28,7 +28,9 @@ export function readDetail() {
     !author ||
     !format ||
     !anchor ||
-    !["Borrow", "Place Hold"].includes(action?.textContent?.trim() ?? "")
+    !["Borrow", "Place Hold", "Notify Me"].includes(
+      action?.textContent?.trim() ?? "",
+    )
   )
     return;
   const book: Book = { title, author, format };
