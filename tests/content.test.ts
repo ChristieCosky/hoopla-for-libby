@@ -51,7 +51,7 @@ it("tracks navigation, ignores stale responses and retries only on demand", asyn
     .mockReturnValueOnce(first.promise)
     .mockRejectedValueOnce(new Error("Offline"))
     .mockResolvedValueOnce("19769978")
-    .mockResolvedValueOnce("17174614")
+    .mockResolvedValueOnce("12345")
     .mockResolvedValueOnce(null);
   await import("../src/content");
   const row = () => document.querySelector(".hoopla-lookup");

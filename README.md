@@ -63,7 +63,6 @@ The matcher requires the same format and normalized author. It prefers an exact 
 - Available means a catalog match. Library eligibility, borrowing limits and copy availability depend on the patron's library.
 - The search covers the first 48 hits. Different author credits, ambiguous editions or titles outside that page can yield Not Found.
 - Detection depends on English action labels and the observed Libby layout.
-- Hoopla search omitted _The Happiness Trap_ by Russ Harris across all 124 results. For this ebook only, the extension checks Hoopla's public title page for ID 17174614 and verifies the title, author and format before showing Available.
 
 ## Manual checks
 
