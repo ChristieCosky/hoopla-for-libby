@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Hoopla for Libby",
+  "version": "0.1.0",
+  "description": "Check Hoopla for the book currently displayed in Libby.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "hoopla-for-libby@local.invalid",
+      "data_collection_permissions": { "required": ["websiteContent"] }
+    }
+  },
+  "host_permissions": ["https://patron-api-gateway.hoopladigital.com/*"],
+  "permissions": ["storage"],
+  "background": { "scripts": ["background.js"] },
+  "content_scripts": [
+    {
+      "matches": ["https://libbyapp.com/*"],
+      "js": ["content.js"],
+      "css": ["row.css"]
+    }
+  ]
+}

@@ -1,1 +1,4 @@
-test-data
+/test-data/
+/node_modules/
+/dist/
+*.log

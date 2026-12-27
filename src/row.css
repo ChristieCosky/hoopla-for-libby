@@ -1,0 +1,13 @@
+.title-actions-item.hoopla-lookup > .halo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35em;
+}
+.hoopla-lookup > .halo > span:last-child {
+  font-size: 0.8em;
+}
+.hoopla-lookup > .halo:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}

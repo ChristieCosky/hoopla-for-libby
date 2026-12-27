@@ -1,0 +1,45 @@
+export interface Book {
+  title: string;
+  author: string;
+  format: "EBOOK" | "AUDIOBOOK";
+}
+
+export interface CatalogTitle extends Book {
+  titleId: string;
+}
+
+function normalize(text: string) {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[’'.]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function mainTitle(title: string) {
+  return normalize(title.split(/:|[—–]|\s-\s/)[0]);
+}
+
+export function matchBook(book: Book, hits: CatalogTitle[]): string | null {
+  const title = normalize(book.title);
+  const author = normalize(book.author);
+  const main = mainTitle(book.title);
+  if (!title || !author) return null;
+
+  const candidates = hits.filter(
+    (hit) => hit.format === book.format && normalize(hit.author) === author,
+  );
+  const exact = candidates.filter((hit) => normalize(hit.title) === title);
+  // Only drop a subtitle when one side is the complete main title.
+  const matches =
+    exact.length || !main
+      ? exact
+      : candidates.filter(
+          (hit) =>
+            mainTitle(hit.title) === main &&
+            (title === main || normalize(hit.title) === main),
+        );
+  const ids = new Set(matches.map((hit) => hit.titleId));
+  return ids.size === 1 ? matches[0].titleId : null;
+}
