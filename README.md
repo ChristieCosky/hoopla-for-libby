@@ -1,0 +1,1 @@
+This is a Firefox plugin that lets you know if a book you're looking at on libbyapp.com is available on hoopla.com.
