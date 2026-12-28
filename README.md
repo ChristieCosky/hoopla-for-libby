@@ -65,6 +65,7 @@ The matcher requires the same format and normalized author. It prefers an exact 
 - Available means a catalog match. Library eligibility, borrowing limits and copy availability depend on the patron's library.
 - The search covers the first 48 hits. Different author credits, ambiguous editions or titles outside that page can yield Not Found.
 - Detection depends on English action labels and the observed Libby layout.
+- On narrow lists, the two status controls leave less space for title and author text. Libby's plank button padding adds a small gap between the cards.
 
 ## Manual checks
 

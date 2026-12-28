@@ -79,31 +79,32 @@ function createStatusIcon(status: Availability["status"]) {
   svg.classList.add("title-status");
   svg.setAttribute("viewBox", "0 0 96 96");
   svg.setAttribute("aria-hidden", "true");
-  // Libby's plus spans 22 units around (23, 66), with a 3-unit stroke.
+  // Libby's 2-unit field stroke covers the outer unit of the card.
   svg.innerHTML = `
-    <rect x="17" y="24" width="62" height="48" rx="9"
+    <rect x="18" y="25" width="60" height="46" rx="8"
           fill="${status === "available" ? "#006dc4" : "#626262"}"/>
     <path fill="white" d="M30 35a6 6 0 0 1 12 0v8h12v-8a6 6 0 0 1 12 0v26a6 6 0 0 1-12 0v-8H42v8a6 6 0 0 1-12 0z"/>
-    <g fill="none" stroke="white" stroke-width="3" stroke-linecap="round">
-      <g data-symbol="missing">
-        <circle cx="23" cy="66" r="12" fill="#333" stroke="none"/>
-        <path d="M16 59l14 14M30 59L16 73"/>
-      </g>
-      <g data-symbol="failed">
-        <circle cx="23" cy="66" r="12" fill="#333" stroke="none"/>
-        <path d="M23 56.5v12M23 75.5h0"/>
-      </g>
-      <g data-symbol="checking">
-        <circle cx="73" cy="66" r="10" stroke="#333"/>
-        <path d="M73 56a10 10 0 1 1-10 10"/>
-      </g>
-    </g>`;
-  for (const symbol of svg.querySelectorAll<SVGGElement>("[data-symbol]")) {
-    if (symbol.dataset.symbol !== status)
-      symbol.setAttribute("display", "none");
-  }
+    ${statusSymbols[status]}`;
   return svg;
 }
+
+// Libby's plus spans 22 units around (23, 66), with a 3-unit stroke.
+const statusSymbols = {
+  available: "",
+  unchecked: "",
+  missing: `<g data-symbol="missing">
+    <circle cx="23" cy="66" r="12" fill="#333"/>
+    <path d="M16 59l14 14M30 59L16 73" stroke="white" stroke-width="3" stroke-linecap="round"/>
+  </g>`,
+  failed: `<g data-symbol="failed">
+    <circle cx="23" cy="66" r="12" fill="#333"/>
+    <path d="M23 56.5v12M23 75.5h0" stroke="white" stroke-width="3" stroke-linecap="round"/>
+  </g>`,
+  checking: `<g data-symbol="checking" fill="none" stroke-width="3">
+    <circle cx="73" cy="66" r="10" stroke="#333"/>
+    <path d="M73 56a10 10 0 1 1-10 10" stroke="white" stroke-linecap="round"/>
+  </g>`,
+};
 
 function showAction(row: HTMLElement, action: HTMLElement, status: string) {
   action.className = "halo";

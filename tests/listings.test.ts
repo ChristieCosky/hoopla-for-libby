@@ -18,7 +18,7 @@ function card(kind = "tile", format = "book", title = "The Witch") {
   <div aria-hidden="true" class="${prefix}-author"><a>Freida McFadden</a></div></h3>`;
   element.innerHTML = tile
     ? `<div class="title-tile-head"><div class="title-tile-facts">${facts}</div>${button}</div>`
-    : `${facts}<div class="cover-box data-format_${format}"></div>${button}`;
+    : `<div class="title-plank-flex-row"><div class="cover-box data-format_${format}"></div><div class="title-plank-details">${facts}</div>${button}</div>`;
   return element;
 }
 
@@ -162,7 +162,9 @@ it("loads near the viewport, shares results and preserves the original buttons",
   for (const element of [tile, plank]) {
     const link = element.querySelector<HTMLAnchorElement>(".hoopla-indicator")!;
     expect(link.nextElementSibling).toBe(
-      element.querySelector<HTMLButtonElement>("button:not(.hoopla-indicator)"),
+      element.querySelector(
+        ".title-plank-gutter, .title-tile-status:not(.hoopla-indicator)",
+      ),
     );
     expect(link.tabIndex).toBe(0);
     const control = element.querySelector<HTMLButtonElement>(
@@ -235,7 +237,7 @@ function expectIcon(control: HTMLElement, status: string) {
     status === "available" ? "#006dc4" : "#626262",
   );
   expect(svg.querySelector('path[fill="white"]')).toBeTruthy();
-  const symbols = svg.querySelectorAll("g[data-symbol]:not([display=none])");
+  const symbols = svg.querySelectorAll("g[data-symbol]");
   for (const symbol of symbols) {
     expect(symbol.querySelector("path")?.getAttribute("d")).toBeTruthy();
     const badge = symbol.querySelector("circle")!;
@@ -463,7 +465,7 @@ it("shares Libby's icon sizing and alignment rules on tiles and planks", async (
     .title-tile-head { display: flex; align-items: flex-end; }
     .title-status { width: 5.2rem; height: 5.2rem; }
     .title-plank-gutter { display: flex; flex-direction: column; }
-    .title-plank-actions { width: 100%; padding-top: .75rem; }
+    .title-plank-actions { width: 100%; padding: .75rem 0.3rem 0; }
     .title-plank-actions .title-status { width: 4.8rem; height: 4.8rem; }
   ` + css;
   document.head.append(style);
@@ -474,7 +476,7 @@ it("shares Libby's icon sizing and alignment rules on tiles and planks", async (
     await vi.advanceTimersByTimeAsync(80);
     for (const element of [tile, plank]) {
       const control = indicator(element);
-      const native = control.nextElementSibling!;
+      const native = element.querySelector("button:not(.hoopla-indicator)")!;
       const icon = getComputedStyle(control.querySelector("svg")!);
       const reference = getComputedStyle(
         native.querySelector(".title-status")!,
@@ -489,12 +491,13 @@ it("shares Libby's icon sizing and alignment rules on tiles and planks", async (
     expect(getComputedStyle(indicator(tile).parentElement!).alignItems).toBe(
       "flex-end",
     );
-    expect(
-      getComputedStyle(indicator(plank).parentElement!).flexDirection,
-    ).toBe("row");
-    expect(getComputedStyle(indicator(plank).parentElement!).alignItems).toBe(
-      "start",
-    );
+    const gutter = plank.querySelector(".title-plank-gutter")!;
+    expect(getComputedStyle(gutter).flexDirection).toBe("column");
+    const native = getComputedStyle(gutter.querySelector("button")!);
+    expect(native.width).toBe("100%");
+    expect(native.paddingRight).toBe("0.3rem");
+    expect(getComputedStyle(indicator(plank)).width).toBe("auto");
+    expect(getComputedStyle(indicator(plank)).alignSelf).toBe("flex-start");
   } finally {
     style.remove();
   }
@@ -524,7 +527,8 @@ it.each([
   expect(indicator(tile).tabIndex).toBe(0);
   expect(indicator(plank).tabIndex).toBe(0);
   expect(indicator(tile).nextElementSibling).toBe(controls[0]);
-  expect(indicator(plank).nextElementSibling).toBe(controls[1]);
+  expect(indicator(plank).nextElementSibling).toBe(controls[1].parentElement);
+  expect(controls[1].parentElement?.children).toHaveLength(1);
   for (const control of controls) control.click();
   expect(clicks).toHaveBeenCalledTimes(2);
 });

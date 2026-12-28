@@ -15,13 +15,11 @@
   min-width: 0;
 }
 
-.title-plank-gutter:has(> .hoopla-indicator) {
-  flex-direction: row;
-  align-items: start;
-}
-
-.title-plank-gutter:has(> .hoopla-indicator) > .title-plank-actions {
+/* Keep the native button alone in its full-width gutter. */
+.title-plank .hoopla-indicator {
+  align-self: flex-start;
   width: auto;
+  padding-inline-end: 0;
 }
 
 .hoopla-indicator {

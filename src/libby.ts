@@ -67,9 +67,7 @@ export function readPlank(element: Element) {
   return readListing(
     element,
     "title-plank",
-    element.querySelector(
-      ".title-plank-gutter > .title-plank-actions:not(.hoopla-indicator)",
-    ),
+    element.querySelector(".title-plank-gutter:has(> .title-plank-actions)"),
     readFormat(element.querySelector(".cover-box")),
   );
 }
