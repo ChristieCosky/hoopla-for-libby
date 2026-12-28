@@ -8,3 +8,31 @@
   outline: 2px solid currentColor;
   outline-offset: -3px;
 }
+
+.hoopla-indicator {
+  position: relative;
+  --hoopla-gap: 0.25rem;
+  display: block;
+  flex: none;
+  align-self: center;
+  margin-block: var(--hoopla-gap);
+  width: fit-content;
+}
+.hoopla-indicator img {
+  display: block;
+  width: 41px;
+  height: auto;
+}
+.hoopla-indicator:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.title-tile-head:has(> .hoopla-indicator) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.title-tile-status + .hoopla-indicator {
+  grid-column: 2;
+  justify-self: center;
+}

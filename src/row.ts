@@ -23,11 +23,28 @@ export function showStatus(
 }
 
 export function showMatch(row: HTMLElement, titleId: string) {
+  showAction(row, hooplaLink(titleId), "Available");
+}
+
+function hooplaLink(titleId: string) {
   const link = document.createElement("a");
   link.href = `https://www.hoopladigital.com/title/${titleId}`;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  showAction(row, link, "Available");
+  return link;
+}
+
+export function createIndicator(titleId: string, title: string) {
+  const link = hooplaLink(titleId);
+  link.className = "hoopla-indicator";
+  link.title = title;
+  link.setAttribute("aria-label", "Available on Hoopla");
+  const image = document.createElement("img");
+  image.alt = "";
+  image.src = browser.runtime.getURL("hoopla.png");
+  link.append(image);
+  link.addEventListener("click", (event) => event.stopPropagation());
+  return link;
 }
 
 function showAction(row: HTMLElement, action: HTMLElement, status: string) {

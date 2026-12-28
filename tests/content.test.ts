@@ -20,6 +20,7 @@ function display(audio = false, notify = false) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("browser", { runtime: { sendMessage } });
+  vi.stubGlobal("IntersectionObserver", class {});
   display();
 });
 afterEach(() => {

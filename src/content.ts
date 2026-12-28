@@ -1,16 +1,9 @@
-import { readDetail } from "./libby";
+import { readDetail, sameBook } from "./libby";
+import { updateListings } from "./listings";
 import { createRow, showMatch, showStatus } from "./row";
 import type { Book } from "./book";
 
 let current: { book: Book; row: HTMLElement } | undefined;
-
-function sameBook(first: Book, second: Book) {
-  return (
-    first.title === second.title &&
-    first.author === second.author &&
-    first.format === second.format
-  );
-}
 
 function updateDetail() {
   const detail = readDetail();
@@ -51,6 +44,7 @@ async function lookup(book: Book, row: HTMLElement) {
 let timer: number;
 new MutationObserver((changes) => {
   if (changes.every((change) => current?.row.contains(change.target))) return;
+  updateListings();
   window.clearTimeout(timer);
   timer = window.setTimeout(updateDetail, 80);
 }).observe(document.body, {
@@ -58,6 +52,7 @@ new MutationObserver((changes) => {
   childList: true,
   characterData: true,
   attributes: true,
-  attributeFilter: ["aria-hidden"],
+  attributeFilter: ["aria-hidden", "class"],
 });
 updateDetail();
+updateListings();

@@ -2,7 +2,10 @@
   "manifest_version": 3,
   "name": "Hoopla for Libby",
   "version": "0.1.0",
-  "description": "Check Hoopla for the book currently displayed in Libby.",
+  "description": "Check Hoopla availability on Libby book lists and detail pages.",
+  "web_accessible_resources": [
+    { "resources": ["hoopla.png"], "matches": ["https://libbyapp.com/*"] }
+  ],
   "browser_specific_settings": {
     "gecko": {
       "id": "hoopla-for-libby@local.invalid",

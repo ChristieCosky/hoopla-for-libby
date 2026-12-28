@@ -14,3 +14,4 @@ if (process.argv.includes("--watch")) {
   await build(options);
 }
 await copyFile("manifest.json", "dist/manifest.json");
+await copyFile("src/assets/hoopla.png", "dist/hoopla.png");

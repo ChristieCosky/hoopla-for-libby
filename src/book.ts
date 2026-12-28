@@ -1,3 +1,5 @@
+export const LIST_LOOKUP = "hoopla-list";
+
 export interface Book {
   title: string;
   author: string;

@@ -1,5 +1,73 @@
 import type { Book } from "./book";
 
+export interface LibbyBook extends Book {
+  id?: string;
+}
+
+export function sameBook(first: LibbyBook, second: LibbyBook) {
+  return (
+    first.id === second.id &&
+    first.title === second.title &&
+    first.author === second.author &&
+    first.format === second.format
+  );
+}
+
+function readFormat(element: Element | null, prefix = "data-format_") {
+  const book = element?.classList.contains(prefix + "book");
+  const audio = element?.classList.contains(prefix + "audiobook");
+  if (book !== audio) return book ? "EBOOK" : "AUDIOBOOK";
+}
+
+function readListing(
+  element: Element,
+  component: string,
+  anchor: Element | null,
+  format: Book["format"] | undefined,
+) {
+  const titleElement = element.querySelector(`.${component}-title`);
+  const title = titleElement?.textContent?.trim();
+  const author = element
+    .querySelector(`.${component}-author`)
+    ?.textContent?.trim();
+  if (!title || !author || !format || !anchor) return;
+  const id =
+    element.className.match(/(?:^|\s)data-title_(\d+)(?=\s|$)/)?.[1] ??
+    element
+      .querySelector(".cover-box [data-cover-id]")
+      ?.getAttribute("data-cover-id") ??
+    undefined;
+  // Libby inserts nonbreaking spaces in the visual title to avoid widows.
+  const book: LibbyBook = {
+    id,
+    title: title.replaceAll("\u00a0", " "),
+    author,
+    format,
+  };
+  return { book, anchor };
+}
+
+export function readTile(element: Element) {
+  const format = readFormat(element, "data-title-tile-format_");
+  const cover = readFormat(element.querySelector(".cover-box"));
+  if (format && cover && format !== cover) return;
+  return readListing(
+    element,
+    "title-tile",
+    element.querySelector(".title-tile-status"),
+    format ?? cover,
+  );
+}
+
+export function readPlank(element: Element) {
+  return readListing(
+    element,
+    "title-plank",
+    element.querySelector(".title-plank-gutter > .title-plank-actions"),
+    readFormat(element.querySelector(".cover-box")),
+  );
+}
+
 export function readDetail() {
   const detail = document.querySelector(
     '.screen-title-details:not([aria-hidden="true"], [aria-hidden="true"] *)',
@@ -14,11 +82,7 @@ export function readDetail() {
   const cover = detail.querySelector(
     ".screen-title-details-jacket > .cover-box",
   );
-  const format = cover?.classList.contains("data-format_book")
-    ? "EBOOK"
-    : cover?.classList.contains("data-format_audiobook")
-      ? "AUDIOBOOK"
-      : undefined;
+  const format = readFormat(cover);
   const action = detail.querySelector(
     '.title-details-actions-list > .title-actions-item > :is(a[href*="/request"], button) > span[role="text"]',
   );
