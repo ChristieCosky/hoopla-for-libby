@@ -28,7 +28,7 @@ interface Lookup {
   port?: browser.runtime.Port;
   subscribers: Set<Listing>;
   result: Availability;
-  readingCache: boolean;
+  cacheRead?: Promise<void>;
 }
 
 const components = new Map<Element, Listing>();
@@ -42,7 +42,7 @@ function showIndicator(listing: Listing) {
       !indicator?.getAttribute("href")?.endsWith("/" + lookup.result.titleId))
   ) {
     const control = createIndicator(lookup.result, listing.book.title, () => {
-      if (refreshListing(listing)) requestMatch(listing, true);
+      void checkListing(listing);
     });
     indicator?.remove();
     listing.indicator = control;
@@ -69,18 +69,30 @@ async function readCache(book: Book, lookup: Lookup) {
   const response = await browser.runtime
     .sendMessage({ cacheOnly: book })
     .catch(() => undefined);
-  lookup.readingCache = false;
+  lookup.cacheRead = undefined;
   if (lookup.result.status !== "unchecked") return;
-  setResult(lookup, response?.titleId === undefined
-    ? { status: "unchecked" }
-    : matchResult(response.titleId));
+  setResult(
+    lookup,
+    response?.titleId === undefined
+      ? { status: "unchecked" }
+      : matchResult(response.titleId),
+  );
 }
 
-function requestMatch(listing: Listing, manual: boolean) {
+async function checkListing(listing: Listing) {
+  const { lookup } = listing;
+  if (lookup.cacheRead) {
+    await lookup.cacheRead;
+    if (lookup.result.status !== "unchecked") return;
+  }
+  if (components.get(listing.element) === listing && refreshListing(listing))
+    requestMatch(listing);
+}
+
+function requestMatch(listing: Listing) {
   const { book, lookup } = listing;
   const { status } = lookup.result;
   if (status === "checking" || status === "available") return;
-  if (!manual && status !== "unchecked") return;
   const port = browser.runtime.connect({ name: LIST_LOOKUP });
   lookup.port = port;
   setResult(lookup, { status: "checking" });
@@ -108,7 +120,7 @@ const viewport = new IntersectionObserver(
       const listing = components.get(entry.target);
       if (!entry.isIntersecting || !listing || !refreshListing(listing))
         continue;
-      if (listing.observed) requestMatch(listing, false);
+      if (listing.observed) requestMatch(listing);
     }
   },
   { rootMargin: "300px 0px" },
@@ -139,7 +151,7 @@ function refreshListing(listing: Listing) {
   listing.anchor = current.anchor;
   const automatic =
     isTagListing(element) &&
-    !listing.lookup.readingCache &&
+    !listing.lookup.cacheRead &&
     listing.lookup.result.status === "unchecked";
   if (automatic !== listing.observed) {
     listing.observed = automatic;
@@ -161,12 +173,11 @@ export function updateListings() {
     let lookup = lookups.get(key);
     if (!lookup) {
       lookup = {
-        readingCache: true,
         subscribers: new Set(),
         result: { status: "unchecked" },
       };
       lookups.set(key, lookup);
-      void readCache(metadata.book, lookup);
+      lookup.cacheRead = readCache(metadata.book, lookup);
     }
     const listing = { element, ...metadata, lookup, observed: false };
     components.set(element, listing);

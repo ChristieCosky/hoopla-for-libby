@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+/// <reference types="vite/client" />
+import css from "../src/row.css?inline";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { readTile, readPlank } from "../src/libby";
 
@@ -377,20 +379,88 @@ it("reevaluates a reused card when entering and leaving a tag list", async () =>
   expect(tile.querySelectorAll(".hoopla-indicator")).toHaveLength(1);
 });
 
-it("waits for cache results on tags and ignores a delayed response after a click", async () => {
-  const pending = Promise.withResolvers<{ titleId: string }>();
+it.each([
+  { titleId: "123", status: "available" },
+  { titleId: null, status: "missing" },
+])(
+  "uses a pending cached $status result after an early click",
+  async ({ titleId, status }) => {
+    const pending = Promise.withResolvers<{ titleId: string | null }>();
+    vi.mocked(browser.runtime.sendMessage).mockReturnValueOnce(pending.promise);
+    document.body.className = "screen-tags-tag";
+    const tile = card();
+    document.body.append(tile);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(observed.has(tile)).toBe(false);
+    indicator(tile).click();
+    expect(ports).toHaveLength(0);
+    pending.resolve({ titleId });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(indicator(tile).dataset.status).toBe(status);
+    expect(ports).toHaveLength(0);
+  },
+);
+
+it("starts one lookup after a pending cache miss despite repeated clicks", async () => {
+  const pending = Promise.withResolvers<object>();
   vi.mocked(browser.runtime.sendMessage).mockReturnValueOnce(pending.promise);
-  document.body.className = "screen-tags-tag";
   const tile = card();
   document.body.append(tile);
   await vi.advanceTimersByTimeAsync(80);
-  expect(observed.has(tile)).toBe(false);
   indicator(tile).click();
-  pending.resolve({ titleId: "123" });
-  await Promise.resolve();
-  expect(indicator(tile).dataset.status).toBe("checking");
-  ports[0].respond("456");
-  expect(indicator(tile).getAttribute("href")).toMatch(/\/456$/);
+  indicator(tile).click();
+  expect(ports).toHaveLength(0);
+  pending.resolve({});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ports).toHaveLength(1);
+  expect(ports[0].postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ retry: false }),
+  );
+});
+
+it("drops a pending click when the card is reused before the cache responds", async () => {
+  const pending = Promise.withResolvers<object>();
+  vi.mocked(browser.runtime.sendMessage).mockReturnValueOnce(pending.promise);
+  const tile = card();
+  document.body.append(tile);
+  await vi.advanceTimersByTimeAsync(80);
+  indicator(tile).click();
+  tile.querySelector(".title-tile-title")!.textContent = "Another Book";
+  pending.resolve({});
+  await vi.advanceTimersByTimeAsync(80);
+  expect(ports).toHaveLength(0);
+  expect(indicator(tile).dataset.status).toBe("unchecked");
+});
+
+it("overrides a vertical plank gutter without changing the tile direction", async () => {
+  const style = document.createElement("style");
+  style.textContent =
+    `
+    .title-plank-gutter { flex-direction: column; }
+    .title-tile-head { flex-direction: row; }
+  ` + css;
+  document.head.append(style);
+  try {
+    const plank = card("plank");
+    const tile = card();
+    document.body.append(plank, tile);
+    await vi.advanceTimersByTimeAsync(80);
+    const gutter = getComputedStyle(
+      plank.querySelector(".title-plank-gutter")!,
+    );
+    expect(gutter.flexDirection).toBe("row");
+    expect(gutter.flexWrap).toBe("nowrap");
+    expect(gutter.alignItems).toBe("center");
+    expect(gutter.getPropertyValue("--hoopla-gap")).toBe("4px");
+    expect(indicator(plank).nextElementSibling).toBe(
+      plank.querySelector(".title-plank-actions"),
+    );
+    expect(
+      getComputedStyle(tile.querySelector(".title-tile-head")!).flexDirection,
+    ).toBe("row");
+  } finally {
+    style.remove();
+  }
 });
 
 it("updates an unchecked card when details return the same book", async () => {

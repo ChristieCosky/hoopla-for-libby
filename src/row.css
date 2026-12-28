@@ -20,6 +20,11 @@
   column-gap: 0;
 }
 
+.title-plank-gutter:has(> .hoopla-indicator) {
+  flex-direction: row;
+  flex-wrap: nowrap;
+}
+
 .title-tile-head:has(> .hoopla-indicator) > .title-tile-facts {
   flex: 1;
   min-width: 0;
