@@ -58,7 +58,7 @@ export function readTile(element: Element) {
   return readListing(
     element,
     "title-tile",
-    element.querySelector(".title-tile-status"),
+    element.querySelector(".title-tile-status:not(.hoopla-indicator)"),
     format ?? cover,
   );
 }
@@ -67,7 +67,9 @@ export function readPlank(element: Element) {
   return readListing(
     element,
     "title-plank",
-    element.querySelector(".title-plank-gutter > .title-plank-actions"),
+    element.querySelector(
+      ".title-plank-gutter > .title-plank-actions:not(.hoopla-indicator)",
+    ),
     readFormat(element.querySelector(".cover-box")),
   );
 }

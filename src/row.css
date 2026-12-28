@@ -10,55 +10,28 @@
   outline-offset: -3px;
 }
 
-.title-tile-head:has(> .hoopla-indicator),
-.title-plank-gutter:has(> .hoopla-indicator) {
-  --hoopla-width: 28px;
-  --hoopla-gap: 4px;
-  --hoopla-space: calc(var(--hoopla-width) + var(--hoopla-gap));
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  column-gap: 0;
+.title-tile-head:has(> .hoopla-indicator) > .title-tile-facts {
+  flex: 1;
+  min-width: 0;
 }
 
 .title-plank-gutter:has(> .hoopla-indicator) {
   flex-direction: row;
-  flex-wrap: nowrap;
+  align-items: start;
 }
 
-.title-tile-head:has(> .hoopla-indicator) > .title-tile-facts {
-  flex: 1;
-  min-width: 0;
-  padding-inline-end: var(--hoopla-space);
-}
-
-/* Libby's visible artwork sits below the center of its button. */
-.title-plank-gutter > .hoopla-indicator {
-  top: 3.4px;
-}
-
-.title-tile-head > .hoopla-indicator {
-  top: 2px;
+.title-plank-gutter:has(> .hoopla-indicator) > .title-plank-actions {
+  width: auto;
 }
 
 .hoopla-indicator {
-  position: relative;
   background: none;
   border: 0;
-  padding: 0;
   cursor: pointer;
-  flex: none;
- display: block;
-  width: 28px;
-  height: 22px;
-  /* Reserve zero horizontal space so Libby's button stays put. */
-  margin-inline: calc(-1 * var(--hoopla-space)) var(--hoopla-gap);
 }
 
-.hoopla-indicator img {
+.hoopla-indicator svg {
   display: block;
-  width: 37px;
-  height: 28px;
 }
 
 .hoopla-indicator:focus-visible {
@@ -70,54 +43,9 @@
   cursor: wait;
 }
 
-/* Shared overlay geometry; content is set per status below. */
-.hoopla-indicator:is(
-    [data-status="missing"],
-    [data-status="failed"],
-    [data-status="checking"]
-  )::after {
-  position: absolute;
-  width: 16px;
-  height: 16px;
-  pointer-events: none;
-}
-
-/* Small corner glyphs, similar to Libby's SVG status symbols. */
-
-.hoopla-indicator:is(
-    [data-status="missing"],
-    [data-status="failed"]
-  )::after {
-  content: "";
-  position: absolute;
-  left: -1px;
-  bottom: -1px;
-  width: 12px;
-  height: 12px;
-  background-color: transparent;
-  background-repeat: no-repeat;
-  background-position: center;
-  background-size: contain;
-  pointer-events: none;
-}
-
-.hoopla-indicator[data-status="missing"]::after {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 2L10 10M10 2L2 10' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
-}
-
-.hoopla-indicator[data-status="failed"]::after {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 2V7M6 10V10.1' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
-}
-
-.hoopla-indicator[data-status="checking"]::after {
-  content: "";
-  left: auto;
-  right: 0;
-  bottom: 0;
-  box-sizing: border-box;
-  border: 3px solid #333;
-  border-top-color: white;
-  border-radius: 50%;
+.hoopla-indicator [data-symbol="checking"] {
+  transform-box: fill-box;
+  transform-origin: center;
   animation: hoopla-spin 0.8s linear infinite;
 }
 
@@ -128,7 +56,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hoopla-indicator[data-status="checking"]::after {
+  .hoopla-indicator [data-symbol="checking"] {
     animation: none;
   }
 }

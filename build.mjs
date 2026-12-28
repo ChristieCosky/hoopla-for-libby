@@ -14,6 +14,3 @@ if (process.argv.includes("--watch")) {
   await build(options);
 }
 await copyFile("manifest.json", "dist/manifest.json");
-for (const asset of ["hoopla.png", "hoopla-inactive.png"]) {
-  await copyFile(`src/assets/${asset}`, `dist/${asset}`);
-}

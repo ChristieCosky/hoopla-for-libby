@@ -44,6 +44,12 @@ function showIndicator(listing: Listing) {
     const control = createIndicator(lookup.result, listing.book.title, () => {
       void checkListing(listing);
     });
+    // Share Libby's sizing, padding and alignment with the adjacent control.
+    control.classList.add(
+      anchor.matches(".title-tile-status")
+        ? "title-tile-status"
+        : "title-plank-actions",
+    );
     indicator?.remove();
     listing.indicator = control;
   }

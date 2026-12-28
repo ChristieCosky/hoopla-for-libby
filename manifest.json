@@ -3,12 +3,6 @@
   "name": "Hoopla for Libby",
   "version": "0.1.0",
   "description": "Check Hoopla availability on Libby book lists and detail pages.",
-  "web_accessible_resources": [
-    {
-      "resources": ["hoopla.png", "hoopla-inactive.png"],
-      "matches": ["https://libbyapp.com/*"]
-    }
-  ],
   "browser_specific_settings": {
     "gecko": {
       "id": "hoopla-for-libby@local.invalid",

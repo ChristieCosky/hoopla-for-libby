@@ -7,7 +7,8 @@ import { readTile, readPlank } from "../src/libby";
 function card(kind = "tile", format = "book", title = "The Witch") {
   const tile = kind === "tile";
   const prefix = "title-" + kind;
-  const status = '<div class="title-status"></div>';
+  const status =
+    '<div class="title-status"><svg viewBox="0 0 96 96"></svg></div>';
   const button = tile
     ? `<button class="title-tile-status">${status}</button>`
     : `<div class="title-plank-gutter"><button class="title-plank-actions">${status}</button></div>`;
@@ -122,7 +123,6 @@ beforeEach(async () => {
   vi.stubGlobal("browser", {
     runtime: {
       connect,
-      getURL: (path: string) => "moz-extension://test/" + path,
       sendMessage: vi.fn(async (message) =>
         "cacheOnly" in message ? {} : "321",
       ),
@@ -161,9 +161,13 @@ it("loads near the viewport, shares results and preserves the original buttons",
   expect(ports).toHaveLength(1);
   for (const element of [tile, plank]) {
     const link = element.querySelector<HTMLAnchorElement>(".hoopla-indicator")!;
-    expect(link.nextElementSibling).toBe(element.querySelector("button"));
+    expect(link.nextElementSibling).toBe(
+      element.querySelector<HTMLButtonElement>("button:not(.hoopla-indicator)"),
+    );
     expect(link.tabIndex).toBe(0);
-    const control = element.querySelector("button")!;
+    const control = element.querySelector<HTMLButtonElement>(
+      "button:not(.hoopla-indicator)",
+    )!;
     const activate = vi.fn();
     control.addEventListener("click", activate);
     link.dispatchEvent(
@@ -178,9 +182,7 @@ it("loads near the viewport, shares results and preserves the original buttons",
     expect(link.getAttribute("aria-label")).toBe(
       "Available on Hoopla — The Witch",
     );
-    expect(link.querySelector("img")?.src).toBe(
-      "moz-extension://test/hoopla.png",
-    );
+    expectIcon(link, "available");
     expect(element.querySelectorAll(".hoopla-indicator")).toHaveLength(1);
   }
   expect(button.outerHTML).toBe(original);
@@ -223,6 +225,28 @@ it("keeps a list match independent of the detail row when opening and closing de
   expect(ports).toHaveLength(1);
 });
 
+function expectIcon(control: HTMLElement, status: string) {
+  expect(control.querySelector("img")).toBeNull();
+  expect(control.querySelectorAll("svg")).toHaveLength(1);
+  const svg = control.querySelector("svg")!;
+  expect(svg.getAttribute("viewBox")).toBe("0 0 96 96");
+  expect(svg.getAttribute("aria-hidden")).toBe("true");
+  expect(svg.querySelector("rect")?.getAttribute("fill")).toBe(
+    status === "available" ? "#006dc4" : "#626262",
+  );
+  expect(svg.querySelector('path[fill="white"]')).toBeTruthy();
+  const symbols = svg.querySelectorAll("g[data-symbol]:not([display=none])");
+  for (const symbol of symbols) {
+    expect(symbol.querySelector("path")?.getAttribute("d")).toBeTruthy();
+    const badge = symbol.querySelector("circle")!;
+    expect(badge.getAttribute("cx")).toBe(status === "checking" ? "73" : "23");
+    expect(badge.getAttribute("cy")).toBe("66");
+  }
+  expect(
+    Array.from(symbols, (group) => group.getAttribute("data-symbol")),
+  ).toEqual(["available", "unchecked"].includes(status) ? [] : [status]);
+}
+
 function indicator(element: Element) {
   return element.querySelector<HTMLButtonElement>(".hoopla-indicator")!;
 }
@@ -242,10 +266,9 @@ it("distinguishes misses and failures and retries only on click", async () => {
   expect(indicator(miss).title).toBe("Not found on Hoopla — click to recheck");
   expect(indicator(error).dataset.status).toBe("failed");
   expect(indicator(error).title).toBe("Hoopla lookup failed — click to retry");
+  expectIcon(indicator(miss), "missing");
+  expectIcon(indicator(error), "failed");
   for (const element of [miss, error]) {
-    expect(indicator(element).querySelector("img")?.src).toContain(
-      "hoopla-inactive.png",
-    );
     indicator(element).click();
   }
   expect(ports).toHaveLength(4);
@@ -327,10 +350,11 @@ it.each(["screen-search", "screen-library-list", "unknown"])(
     const button = indicator(first);
     expect(button.dataset.status).toBe("unchecked");
     expect(button.title).toBe("Check Hoopla availability");
-    expect(button.querySelector("img")?.src).toContain("hoopla-inactive.png");
+    expectIcon(button, "unchecked");
     button.focus();
     expect(document.activeElement).toBe(button);
     button.click();
+    expectIcon(indicator(first), "checking");
     expect(indicator(first).disabled).toBe(true);
     expect(indicator(first).dataset.status).toBe("checking");
     expect(indicator(first).getAttribute("aria-busy")).toBe("true");
@@ -432,40 +456,45 @@ it("drops a pending click when the card is reused before the cache responds", as
   expect(indicator(tile).dataset.status).toBe("unchecked");
 });
 
-it("centers both flex rows and offsets only the tile indicator", async () => {
+it("shares Libby's icon sizing and alignment rules on tiles and planks", async () => {
   const style = document.createElement("style");
   style.textContent =
     `
-    .title-plank-gutter { flex-direction: column; }
-    .title-tile-head { flex-direction: row; }
+    .title-tile-head { display: flex; align-items: flex-end; }
+    .title-status { width: 5.2rem; height: 5.2rem; }
+    .title-plank-gutter { display: flex; flex-direction: column; }
+    .title-plank-actions { width: 100%; padding-top: .75rem; }
+    .title-plank-actions .title-status { width: 4.8rem; height: 4.8rem; }
   ` + css;
   document.head.append(style);
   try {
-    const plank = card("plank");
     const tile = card();
-    document.body.append(plank, tile);
+    const plank = card("plank");
+    document.body.append(tile, plank);
     await vi.advanceTimersByTimeAsync(80);
-    const gutter = getComputedStyle(
-      plank.querySelector(".title-plank-gutter")!,
+    for (const element of [tile, plank]) {
+      const control = indicator(element);
+      const native = control.nextElementSibling!;
+      const icon = getComputedStyle(control.querySelector("svg")!);
+      const reference = getComputedStyle(
+        native.querySelector(".title-status")!,
+      );
+      expect(icon.width).toBe(reference.width);
+      expect(icon.height).toBe(reference.height);
+      expect(getComputedStyle(control).paddingTop).toBe(
+        getComputedStyle(native).paddingTop,
+      );
+      expect(getComputedStyle(control).top).toBe("");
+    }
+    expect(getComputedStyle(indicator(tile).parentElement!).alignItems).toBe(
+      "flex-end",
     );
-    expect(gutter.flexDirection).toBe("row");
-    expect(gutter.flexWrap).toBe("nowrap");
-    expect(gutter.alignItems).toBe("center");
-    expect(gutter.getPropertyValue("--hoopla-gap")).toBe("4px");
-    expect(indicator(plank).nextElementSibling).toBe(
-      plank.querySelector(".title-plank-actions"),
-    );
-    const head = getComputedStyle(tile.querySelector(".title-tile-head")!);
-    expect(head.flexDirection).toBe("row");
-    expect(head.alignItems).toBe("center");
-    expect(head.getPropertyValue("--hoopla-gap")).toBe("4px");
-    const tileIndicator = getComputedStyle(indicator(tile));
-    expect(tileIndicator.position).toBe("relative");
-    expect(tileIndicator.top).toBe("2px");
-    expect(getComputedStyle(indicator(plank)).top).toBe("");
     expect(
-      getComputedStyle(tile.querySelector(".title-tile-status")!).top,
-    ).toBe("");
+      getComputedStyle(indicator(plank).parentElement!).flexDirection,
+    ).toBe("row");
+    expect(getComputedStyle(indicator(plank).parentElement!).alignItems).toBe(
+      "start",
+    );
   } finally {
     style.remove();
   }
@@ -479,7 +508,7 @@ it.each([
   const tile = card();
   const plank = card("plank");
   const controls = [tile, plank].map((element) =>
-    element.querySelector("button")!,
+    element.querySelector<HTMLButtonElement>("button:not(.hoopla-indicator)")!,
   );
   const clicks = vi.fn();
   for (const control of controls) {
@@ -498,34 +527,6 @@ it.each([
   expect(indicator(plank).nextElementSibling).toBe(controls[1]);
   for (const control of controls) control.click();
   expect(clicks).toHaveBeenCalledTimes(2);
-});
-
-it("keeps the miss and error badges on the left and spinner on the right", () => {
-  const style = document.createElement("style");
-  style.textContent = css;
-  document.head.append(style);
-  try {
-    const rules = Array.from(style.sheet!.cssRules).filter(
-      (rule) => rule instanceof CSSStyleRule,
-    );
-    const badges = rules.find(
-      (rule) =>
-        rule.selectorText.includes('data-status="missing"') &&
-        rule.selectorText.includes('data-status="failed"'),
-    );
-    expect(badges?.style.left).toBe("0px");
-    expect(badges?.style.bottom).toBe("0px");
-    const spinner = rules.find(
-      (rule) =>
-        rule.selectorText ===
-          '.hoopla-indicator[data-status="checking"]::after' &&
-        rule.style.right,
-    );
-    expect(spinner?.style.left).toBe("auto");
-    expect(spinner?.style.right).toBe("0px");
-  } finally {
-    style.remove();
-  }
 });
 
 it("updates an unchecked card when details return the same book", async () => {

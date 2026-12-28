@@ -29,7 +29,7 @@ The private reference captures in `test-data/` are ignored by Git and unnecessar
 
 ## Integration
 
-The content script discovers `.title-tile` and `.title-plank` components by DOM structure. It reads the title and complete author credit, checks the tile format class or cover, and checks local storage for each book. On saved tags, it observes uncached books within 300 pixels of the viewport. Repeated books share a lookup. Removing the last copy cancels queued work. The background runs up to three searches at once. Both indicators measure 41 × 31 pixels. The gray H shows a spinner during a lookup, a cross for a miss, and an exclamation point for an error. Click a miss or error to request a fresh result.
+The content script discovers `.title-tile` and `.title-plank` components by DOM structure. It reads the title and complete author credit, checks the tile format class or cover, and checks local storage for each book. On saved tags, it observes uncached books within 300 pixels of the viewport. Repeated books share a lookup. Removing the last copy cancels queued work. The background runs up to three searches at once. The Hoopla card scales with Libby's library icon. The gray H shows a spinner during a lookup, a cross for a miss, and an exclamation point for an error. Click a miss or error to request a fresh result.
 
 The script also reads the visible `.screen-title-details` outside hidden views.
 
@@ -70,7 +70,7 @@ The matcher requires the same format and normalized author. It prefers an exact 
 
 ### Lists
 
-1. In Firefox, search for an uncached book. Check that gray indicators appear without Hoopla requests. Click one and verify that only that book is checked. Check that the blue image sits about 4px to the left of the library icon, shows the full title on hover and opens the matching Hoopla title in a new tab. Try Tab and Enter and check that the library button still works.
+1. In Firefox, search for an uncached book. Check that gray indicators appear without Hoopla requests. Click one and verify that only that book is checked. Check that the blue card sits to the left of the library icon, shows the full title on hover and opens the matching Hoopla title in a new tab. Try Tab and Enter and check that the library button still works.
 2. Repeat on a popular or curated list. On a saved tag, verify that uncached books are checked automatically near the viewport. Check that a miss shows a cross and a failed request shows an exclamation point. Click each to verify a fresh request.
 3. Scroll down and back, change filters and pages, then open details and return. Check for one indicator per supported book and one row on details.
 4. Repeat at narrow widths and in both themes. Compare the library button position and action height before and after the indicator appears on tiles and planks. Check vertical alignment, focus contrast and clearance from text, covers and actions.
