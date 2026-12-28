@@ -81,18 +81,32 @@
   text-align: center;
   pointer-events: none;
 }
-/* Match Libby's lower-left corner badges */
+
+/* Shared positioning for missing and failed badges */
 .hoopla-indicator:is(
     [data-status="missing"],
     [data-status="failed"]
   )::after {
-  left: -5px;
-  bottom: -5px;
-  border-radius: 50%;
-  background: #333;
-  line-height: 16px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 45%);
+  position: absolute;
+  left: -4px;
+  bottom: -4px;
+  width: 12px;
+  height: 12px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  color: #e6e6e6;
+  font: 14px/12px Arial, sans-serif;
+  text-align: center;
+  text-shadow:
+    -1px -1px 1px #000,
+    1px -1px 1px #000,
+    -1px 1px 1px #000,
+    1px 1px 1px #000;
+  pointer-events: none;
 }
+
 
 .hoopla-indicator[data-status="missing"]::after {
   content: "×";
