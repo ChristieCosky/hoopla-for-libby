@@ -4,6 +4,7 @@
   justify-content: space-between;
   gap: 0.35em;
 }
+
 .hoopla-lookup > .halo:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -3px;
@@ -11,7 +12,7 @@
 
 .title-tile-head:has(> .hoopla-indicator),
 .title-plank-gutter:has(> .hoopla-indicator) {
-  --hoopla-width: 41px;
+  --hoopla-width: 32px;
   --hoopla-gap: 4px;
   --hoopla-space: calc(var(--hoopla-width) + var(--hoopla-gap));
   display: flex;
@@ -31,11 +32,14 @@
   padding-inline-end: var(--hoopla-space);
 }
 
-/* Align Hoopla artwork with Libby's lower-positioned plank icon. */
+/* Libby's visible artwork sits below the center of its button. */
 .title-plank-gutter > .hoopla-indicator {
   top: 3.4px;
 }
 
+.title-tile-head > .hoopla-indicator {
+  top: 2px;
+}
 
 .hoopla-indicator {
   position: relative;
@@ -43,16 +47,10 @@
   border: 0;
   padding: 0;
   cursor: pointer;
-  width: 32px;
   flex: none;
   width: var(--hoopla-width);
-  /* Reserve zero horizontal space so the library button stays put. */
+  /* Reserve zero horizontal space so Libby's button stays put. */
   margin-inline: calc(-1 * var(--hoopla-space)) var(--hoopla-gap);
-}
-
-/* Libby's tile artwork sits slightly below the center of its button. */
-.title-tile-head > .hoopla-indicator {
-  top: 2px;
 }
 
 .hoopla-indicator img {
@@ -60,6 +58,7 @@
   width: 100%;
   height: auto;
 }
+
 .hoopla-indicator:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
@@ -68,7 +67,8 @@
 .hoopla-indicator:disabled {
   cursor: wait;
 }
-/* Shared overlay positioning */
+
+/* Shared overlay geometry; content is set per status below. */
 .hoopla-indicator:is(
     [data-status="missing"],
     [data-status="failed"],
@@ -83,15 +83,13 @@
   pointer-events: none;
 }
 
-/* Shared positioning for missing and failed badges */
+/* Small corner glyphs, similar to Libby's SVG status symbols. */
 .hoopla-indicator:is(
     [data-status="missing"],
     [data-status="failed"]
   )::after {
-  position: absolute;
-  left: -3px;
-  bottom: -2px;
-  font: 15px/12px Arial, sans-serif;
+  left: -4px;
+  bottom: -3px;
   width: 12px;
   height: 12px;
   background: transparent;
@@ -99,17 +97,14 @@
   border-radius: 0;
   box-shadow: none;
   color: #e6e6e6;
-    left: -4px;
-  bottom: -3px;
+  font: 15px/12px Arial, sans-serif;
   text-align: center;
   text-shadow:
     -1px -1px 1px #000,
     1px -1px 1px #000,
     -1px 1px 1px #000,
     1px 1px 1px #000;
-  pointer-events: none;
 }
-
 
 .hoopla-indicator[data-status="missing"]::after {
   content: "×";
