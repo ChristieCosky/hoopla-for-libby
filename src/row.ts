@@ -80,37 +80,75 @@ export function createIndicator(
   return control;
 }
 
+function svgElement<Tag extends keyof SVGElementTagNameMap>(
+  tag: Tag,
+  attributes: Record<string, string>,
+) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    element.setAttribute(name, value);
+  }
+  return element;
+}
+
 function createStatusIcon(status: Availability["status"]) {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.classList.add("title-status");
-  svg.setAttribute("viewBox", "0 0 96 96");
-  svg.setAttribute("aria-hidden", "true");
+  const svg = svgElement("svg", {
+    class: "title-status",
+    viewBox: "0 0 96 96",
+    "aria-hidden": "true",
+  });
   // Libby's 2-unit field stroke covers the outer unit of the card.
-  svg.innerHTML = `
-    <rect x="18" y="25" width="60" height="46" rx="8"
-          fill="${status === "available" ? "#006dc4" : "#626262"}"/>
-    <path fill="white" d="M30 35a6 6 0 0 1 12 0v8h12v-8a6 6 0 0 1 12 0v26a6 6 0 0 1-12 0v-8H42v8a6 6 0 0 1-12 0z"/>
-    ${statusSymbols[status]}`;
+  svg.append(
+    svgElement("rect", {
+      x: "18",
+      y: "25",
+      width: "60",
+      height: "46",
+      rx: "8",
+      fill: status === "available" ? "#006dc4" : "#626262",
+    }),
+    svgElement("path", {
+      fill: "white",
+      d: "M30 35a6 6 0 0 1 12 0v8h12v-8a6 6 0 0 1 12 0v26a6 6 0 0 1-12 0v-8H42v8a6 6 0 0 1-12 0z",
+    }),
+  );
+  if (status !== "available" && status !== "unchecked") {
+    svg.append(createStatusSymbol(status));
+  }
   return svg;
 }
 
-// Libby's plus spans 22 units around (23, 66), with a 3-unit stroke.
-const statusSymbols = {
-  available: "",
-  unchecked: "",
-  missing: `<g data-symbol="missing">
-    <circle cx="23" cy="66" r="12" fill="#333"/>
-    <path d="M16 59l14 14M30 59L16 73" stroke="white" stroke-width="3" stroke-linecap="round"/>
-  </g>`,
-  failed: `<g data-symbol="failed">
-    <circle cx="23" cy="66" r="12" fill="#333"/>
-    <path d="M23 56.5v12M23 75.5h0" stroke="white" stroke-width="3" stroke-linecap="round"/>
-  </g>`,
-  checking: `<g data-symbol="checking" fill="none" stroke-width="3">
-    <circle cx="73" cy="66" r="10" stroke="#333"/>
-    <path d="M73 56a10 10 0 1 1-10 10" stroke="white" stroke-linecap="round"/>
-  </g>`,
-};
+function createStatusSymbol(status: "checking" | "missing" | "failed") {
+  const group = svgElement("g", { "data-symbol": status });
+  if (status === "checking") {
+    group.setAttribute("fill", "none");
+    group.setAttribute("stroke-width", "3");
+    group.append(
+      svgElement("circle", { cx: "73", cy: "66", r: "10", stroke: "#333" }),
+      svgElement("path", {
+        d: "M73 56a10 10 0 1 1-10 10",
+        stroke: "white",
+        "stroke-linecap": "round",
+      }),
+    );
+    return group;
+  }
+
+  // Libby's plus spans 22 units around (23, 66), with a 3-unit stroke.
+  group.append(
+    svgElement("circle", { cx: "23", cy: "66", r: "12", fill: "#333" }),
+    svgElement("path", {
+      d:
+        status === "missing"
+          ? "M16 59l14 14M30 59L16 73"
+          : "M23 56.5v12M23 75.5h0",
+      stroke: "white",
+      "stroke-width": "3",
+      "stroke-linecap": "round",
+    }),
+  );
+  return group;
+}
 
 function showAction(
   row: HTMLElement,
