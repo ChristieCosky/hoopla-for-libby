@@ -463,6 +463,96 @@ it("overrides a vertical plank gutter without changing the tile direction", asyn
   }
 });
 
+it.each([
+  ["available", "Borrow"],
+  ["wait-list", "Place Hold"],
+  ["notify", "Notify Me"],
+])(
+  "aligns tile artwork and preserves plank controls for %s (%s)",
+  async (status, label) => {
+    const resize = vi.fn();
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resize.mockImplementation(callback);
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    const tile = card();
+    const plank = card("plank");
+    const controls = [tile, plank].map((element) =>
+      element.querySelector("button")!,
+    );
+    const clicks = vi.fn();
+    for (const control of controls) {
+      control.onclick = clicks;
+      control.title = label;
+      const availability = control.querySelector(".title-status")!;
+      availability.classList.add(`data-icon_${status}`);
+      availability.innerHTML =
+        '<div class="title-status-icon"></div><div class="title-status-badge"></div>';
+    }
+    document.body.append(tile, plank);
+    await vi.advanceTimersByTimeAsync(80);
+    const icon = tile.querySelector(".title-status-icon")!;
+    const image = indicator(tile).querySelector("img")!;
+    let iconTop = 12;
+    icon.getBoundingClientRect = () => new DOMRect(50, iconTop, 32, 32);
+    image.getBoundingClientRect = () =>
+      new DOMRect(
+        5,
+        10.5 + (parseFloat(indicator(tile).style.top) || 0),
+        41,
+        31,
+      );
+    resize();
+    expect(indicator(tile).style.top).toBe("2px");
+    iconTop = 14;
+    resize();
+    expect(indicator(tile).style.top).toBe("4px");
+    expect(indicator(plank).style.top).toBe("");
+    expect(indicator(tile).nextElementSibling).toBe(controls[0]);
+    expect(indicator(plank).nextElementSibling).toBe(controls[1]);
+    for (const control of controls) control.click();
+    expect(clicks).toHaveBeenCalledTimes(2);
+    tile.remove();
+    await vi.advanceTimersByTimeAsync(80);
+    expect(disconnect).toHaveBeenCalledOnce();
+  },
+);
+
+it("keeps the miss and error badges on the left and spinner on the right", () => {
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
+  try {
+    const rules = Array.from(style.sheet!.cssRules).filter(
+      (rule) => rule instanceof CSSStyleRule,
+    );
+    const badges = rules.find(
+      (rule) =>
+        rule.selectorText.includes('data-status="missing"') &&
+        rule.selectorText.includes('data-status="failed"'),
+    );
+    expect(badges?.style.left).toBe("0px");
+    expect(badges?.style.bottom).toBe("0px");
+    const spinner = rules.find(
+      (rule) =>
+        rule.selectorText ===
+          '.hoopla-indicator[data-status="checking"]::after' &&
+        rule.style.right,
+    );
+    expect(spinner?.style.left).toBe("auto");
+    expect(spinner?.style.right).toBe("0px");
+  } finally {
+    style.remove();
+  }
+});
+
 it("updates an unchecked card when details return the same book", async () => {
   const tile = card();
   document.body.append(tile);
