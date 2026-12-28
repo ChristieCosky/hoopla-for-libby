@@ -12,7 +12,7 @@
 
 .title-tile-head:has(> .hoopla-indicator),
 .title-plank-gutter:has(> .hoopla-indicator) {
-  --hoopla-width: 32px;
+  --hoopla-width: 37px;
   --hoopla-gap: 4px;
   --hoopla-space: calc(var(--hoopla-width) + var(--hoopla-gap));
   display: flex;
@@ -55,8 +55,8 @@
 
 .hoopla-indicator img {
   display: block;
-  width: 100%;
-  height: auto;
+  width: 37px;
+  height: 28px;
 }
 
 .hoopla-indicator:focus-visible {
