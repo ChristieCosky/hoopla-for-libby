@@ -10,7 +10,7 @@ export interface CatalogTitle extends Book {
   titleId: string;
 }
 
-function normalize(text: string) {
+export function normalizeTitle(text: string) {
   return text
     .normalize("NFKC")
     .toLowerCase()
@@ -20,13 +20,21 @@ function normalize(text: string) {
 }
 
 function mainTitle(title: string) {
-  return normalize(title.split(/:|[—–]|\s-\s/)[0]);
+  return normalizeTitle(title.split(/:|[—–]|\s-\s/)[0]);
 }
 
 function normalizeAuthor(name: string) {
-  return normalize(name)
+  return normalizeTitle(name)
     .replace(/^(?:dr|doctor|prof|professor) /, "")
     .replace(/ (?:m ?d|ph ?d|edd|psyd|dds|rn)$/, "");
+}
+
+export function lookupKey(book: Book) {
+  return JSON.stringify([
+    normalizeTitle(book.title),
+    normalizeAuthor(book.author),
+    book.format,
+  ]);
 }
 
 function sameAuthor(first: string, second: string) {
@@ -40,7 +48,7 @@ function sameAuthor(first: string, second: string) {
 }
 
 export function matchBook(book: Book, hits: CatalogTitle[]): string | null {
-  const title = normalize(book.title);
+  const title = normalizeTitle(book.title);
   const author = normalizeAuthor(book.author);
   const main = mainTitle(book.title);
   if (!title || !author) return null;
@@ -50,7 +58,7 @@ export function matchBook(book: Book, hits: CatalogTitle[]): string | null {
       hit.format === book.format &&
       sameAuthor(author, normalizeAuthor(hit.author)),
   );
-  const exact = candidates.filter((hit) => normalize(hit.title) === title);
+  const exact = candidates.filter((hit) => normalizeTitle(hit.title) === title);
   // Only drop a subtitle when one side is the complete main title.
   const matches =
     exact.length || !main
@@ -58,7 +66,7 @@ export function matchBook(book: Book, hits: CatalogTitle[]): string | null {
       : candidates.filter(
           (hit) =>
             mainTitle(hit.title) === main &&
-            (title === main || normalize(hit.title) === main),
+            (title === main || normalizeTitle(hit.title) === main),
         );
   const ids = new Set(matches.map((hit) => hit.titleId));
   return ids.size === 1 ? matches[0].titleId : null;

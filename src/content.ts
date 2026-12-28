@@ -41,12 +41,31 @@ async function lookup(book: Book, row: HTMLElement) {
   else showStatus(row, "Not Found");
 }
 
+function isExtensionChange(change: MutationRecord) {
+  if (current?.row.contains(change.target)) return true;
+  if (
+    change.target instanceof Element &&
+    change.target.closest(".hoopla-indicator")
+  )
+    return true;
+  return (
+    change.type === "childList" &&
+    [...change.addedNodes, ...change.removedNodes].every(
+      (node) =>
+        node instanceof Element &&
+        node.matches(".hoopla-indicator, .hoopla-lookup"),
+    )
+  );
+}
+
 let timer: number;
 new MutationObserver((changes) => {
-  if (changes.every((change) => current?.row.contains(change.target))) return;
-  updateListings();
+  if (changes.every(isExtensionChange)) return;
   window.clearTimeout(timer);
-  timer = window.setTimeout(updateDetail, 80);
+  timer = window.setTimeout(() => {
+    updateDetail();
+    updateListings();
+  }, 80);
 }).observe(document.body, {
   subtree: true,
   childList: true,

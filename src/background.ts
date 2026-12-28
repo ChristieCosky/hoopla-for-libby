@@ -1,9 +1,17 @@
-import { LIST_LOOKUP, matchBook, type Book, type CatalogTitle } from "./book";
+import {
+  LIST_LOOKUP,
+  matchBook,
+  normalizeTitle,
+  type Book,
+  type CatalogTitle,
+} from "./book";
+import { cachedMatch, saveMatch } from "./cache";
 import { searchHoopla } from "./hoopla";
 
 const MAX_SEARCHES = 3;
 type Port = browser.runtime.Port;
 interface Search {
+  title: string;
   result: PromiseWithResolvers<CatalogTitle[]>;
   listeners: Set<Port>;
   neededByDetail: boolean;
@@ -12,53 +20,49 @@ interface Search {
 const pending = new Map<string, Search>();
 let active = 0;
 
-// Firefox can unload the background page between visits.
-async function sessionSearch(title: string) {
-  const key = `search:${title}`;
-  const cached = await browser.storage.session.get(key);
-  if (cached[key]) return cached[key] as CatalogTitle[];
-
-  const hits = await searchHoopla(title);
-  // A full session cache must not hide a successful lookup.
-  await browser.storage.session.set({ [key]: hits }).catch(() => {});
-  return hits;
-}
-
 function startSearches() {
-  for (const [title, search] of pending) {
+  for (const [key, search] of pending) {
     if (active >= MAX_SEARCHES) break;
     if (search.started) continue;
     search.started = true;
     active++;
-    void sessionSearch(title)
+    void searchHoopla(search.title)
       .then(search.result.resolve, search.result.reject)
       .finally(() => {
-        pending.delete(title);
+        pending.delete(key);
         active--;
         startSearches();
       });
   }
 }
 
-async function lookup(book: Book, port?: Port) {
-  const { title } = book;
-  let search = pending.get(title);
+async function lookup(
+  book: Book,
+  listener?: { port: Port; connected: boolean },
+) {
+  const cached = await cachedMatch(book);
+  if (cached !== undefined) return cached;
+  if (listener && !listener.connected) return null;
+  const key = normalizeTitle(book.title);
+  let search = pending.get(key);
   if (!search) {
     search = {
+      title: book.title,
       result: Promise.withResolvers<CatalogTitle[]>(),
       listeners: new Set(),
       neededByDetail: false,
       started: false,
     };
-    pending.set(title, search);
+    pending.set(key, search);
   }
-  if (port) {
+  if (listener) {
+    const { port } = listener;
     const job = search;
     job.listeners.add(port);
     port.onDisconnect.addListener(() => {
       job.listeners.delete(port);
       if (!job.started && !job.neededByDetail && !job.listeners.size) {
-        pending.delete(title);
+        pending.delete(key);
         job.result.resolve([]);
       }
     });
@@ -66,19 +70,26 @@ async function lookup(book: Book, port?: Port) {
     search.neededByDetail = true;
   }
   startSearches();
-  return matchBook(book, await search.result.promise);
+  const hits = await search.result.promise;
+  if (!search.started) return null;
+  const titleId = matchBook(book, hits);
+  await saveMatch(book, titleId);
+  return titleId;
 }
 
 browser.runtime.onMessage.addListener((book: Book) => lookup(book));
 
 browser.runtime.onConnect.addListener((port) => {
   if (port.name !== LIST_LOOKUP) return;
-  let connected = true;
+  const listener = { port, connected: true };
   port.onDisconnect.addListener(() => {
-    connected = false;
+    listener.connected = false;
   });
   port.onMessage.addListener(async (message) => {
-    const titleId = await lookup(message as Book, port).catch(() => null);
-    if (connected) port.postMessage({ titleId });
+    const titleId = await lookup(message as Book, listener).catch(
+      () => undefined,
+    );
+    if (listener.connected)
+      port.postMessage(titleId === undefined ? { failed: true } : { titleId });
   });
 });

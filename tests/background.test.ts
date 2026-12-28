@@ -1,5 +1,10 @@
-import { it, expect, vi } from "vitest";
+import { afterEach, it, expect, vi } from "vitest";
 import type { Book } from "../src/book";
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 async function startBackground(request: typeof fetch, onConnect = vi.fn()) {
   const cache: Record<string, unknown> = {};
@@ -14,8 +19,11 @@ async function startBackground(request: typeof fetch, onConnect = vi.fn()) {
       },
     },
     storage: {
-      session: {
-        get: async (key: string) => ({ [key]: cache[key] }),
+      local: {
+        get: async () => ({ ...cache }),
+        remove: async (keys: string[]) => {
+          for (const key of keys) delete cache[key];
+        },
         set: async (items: object) => Object.assign(cache, items),
       },
     },
@@ -38,43 +46,39 @@ it("limits shared searches to three and drops abandoned queued titles", async ()
   const book: Book = { title: "One", author: "An Author", format: "EBOOK" };
   const empty = () =>
     Response.json({ data: { search: { found: 0, hits: [] } } });
-  try {
-    const results = ["One", "Two", "Three"].map((title) =>
-      lookup({ ...book, title }),
-    );
-    results.push(lookup(book));
-    const port = {
-      name: "hoopla-list",
-      onDisconnect: { addListener: vi.fn() },
-      onMessage: { addListener: vi.fn() },
-      postMessage: vi.fn(),
-    };
-    onConnect.mock.calls[0][0](port);
-    const abandoned = port.onMessage.addListener.mock.calls[0][0]({
-      ...book,
-      title: "Obsolete",
-    });
-    results.push(lookup({ ...book, title: "Four" }));
-    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
-    for (const [disconnect] of port.onDisconnect.addListener.mock.calls)
-      disconnect();
-    await abandoned;
-    expect(port.postMessage).not.toHaveBeenCalled();
-    gates[0].resolve(empty());
-    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(4));
-    expect(JSON.parse(request.mock.calls[3][1].body).variables.criteria.q).toBe(
-      "Four",
-    );
-    for (const gate of gates.slice(1)) gate.resolve(empty());
-    expect(await Promise.all(results)).toEqual([null, null, null, null, null]);
-    expect(await lookup(book)).toBeNull();
-    expect(request).toHaveBeenCalledTimes(4);
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  const results = ["One", "Two", "Three"].map((title) =>
+    lookup({ ...book, title }),
+  );
+  results.push(lookup(book));
+  const port = {
+    name: "hoopla-list",
+    onDisconnect: { addListener: vi.fn() },
+    onMessage: { addListener: vi.fn() },
+    postMessage: vi.fn(),
+  };
+  onConnect.mock.calls[0][0](port);
+  const abandoned = port.onMessage.addListener.mock.calls[0][0]({
+    ...book,
+    title: "Obsolete",
+  });
+  results.push(lookup({ ...book, title: "Four" }));
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  for (const [disconnect] of port.onDisconnect.addListener.mock.calls)
+    disconnect();
+  await abandoned;
+  expect(port.postMessage).not.toHaveBeenCalled();
+  gates[0].resolve(empty());
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  expect(JSON.parse(request.mock.calls[3][1].body).variables.criteria.q).toBe(
+    "Four",
+  );
+  for (const gate of gates.slice(1)) gate.resolve(empty());
+  expect(await Promise.all(results)).toEqual([null, null, null, null, null]);
+  expect(await lookup(book)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(4);
 });
 
-it("shares concurrent searches, retries errors and reuses session results after restart", async () => {
+it("shares concurrent searches, retries errors and reuses persistent results after restart", async () => {
   const book: Book = {
     title: "The Calamity Club",
     author: "Kathryn Stockett",
@@ -93,16 +97,98 @@ it("shares concurrent searches, retries errors and reuses session results after 
       Response.json({ data: { search: { found: 1, hits: [hit] } } }),
     );
   const lookup = await startBackground(request);
-  try {
-    await expect(lookup(book)).rejects.toThrow("Offline");
-    expect(
-      await Promise.all([lookup(book), lookup({ ...book, format: "EBOOK" })]),
-    ).toEqual(["19769978", null]);
-    vi.resetModules();
-    await import("../src/background");
-    expect(await lookup(book)).toBe("19769978");
-    expect(request).toHaveBeenCalledTimes(2);
-  } finally {
-    vi.unstubAllGlobals();
+  await expect(lookup(book)).rejects.toThrow("Offline");
+  expect(
+    await Promise.all([lookup(book), lookup({ ...book, format: "EBOOK" })]),
+  ).toEqual(["19769978", null]);
+  vi.resetModules();
+  await import("../src/background");
+  expect(await lookup({ ...book, title: book.title.toUpperCase() })).toBe(
+    "19769978",
+  );
+  expect(await lookup({ ...book, format: "EBOOK" })).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+const sample: Book = { title: "One", author: "An Author", format: "EBOOK" };
+const emptySearch = async () =>
+  Response.json({ data: { search: { found: 0, hits: [] } } });
+
+it.each([
+  [new Date(2026, 4, 1), new Date(2026, 4, 8)],
+  [new Date(2026, 4, 31, 23, 59), new Date(2026, 5, 1)],
+])("expires a match and a miss between %s and %s", async (created, expires) => {
+  vi.setSystemTime(created);
+  const request = vi.fn(async () =>
+    Response.json({
+      data: {
+        search: {
+          found: 1,
+          hits: [
+            {
+              title: sample.title,
+              primaryArtist: { name: sample.author },
+              titleId: "123",
+              kind: { name: sample.format },
+            },
+          ],
+        },
+      },
+    }),
+  );
+  const lookup = await startBackground(request);
+  const miss = { ...sample, author: "Other Author" };
+  expect(await Promise.all([lookup(sample), lookup(miss)])).toEqual([
+    "123",
+    null,
+  ]);
+  vi.setSystemTime(expires.getTime() - 1);
+  expect(await Promise.all([lookup(sample), lookup(miss)])).toEqual([
+    "123",
+    null,
+  ]);
+  expect(request).toHaveBeenCalledOnce();
+  vi.setSystemTime(expires);
+  expect(await Promise.all([lookup(sample), lookup(miss)])).toEqual([
+    "123",
+    null,
+  ]);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("evicts the oldest result when adding entry 2001", async () => {
+  const request = vi.fn(emptySearch);
+  const lookup = await startBackground(request);
+  for (let index = 0; index <= 2000; index++) {
+    await lookup({ ...sample, title: String(index) });
   }
+  const stored = await browser.storage.local.get(null);
+  expect(Object.keys(stored)).toHaveLength(2000);
+  await lookup({ ...sample, title: "1" });
+  expect(request).toHaveBeenCalledTimes(2001);
+  await lookup({ ...sample, title: "0" });
+  expect(request).toHaveBeenCalledTimes(2002);
+});
+
+it("retries malformed responses and shares a normalized list lookup with details", async () => {
+  const request = vi.fn(emptySearch).mockResolvedValueOnce(Response.json({}));
+  const onConnect = vi.fn();
+  const lookup = await startBackground(request, onConnect);
+  await expect(lookup(sample)).rejects.toThrow("Invalid Hoopla");
+  const port = {
+    name: "hoopla-list",
+    onDisconnect: { addListener: vi.fn() },
+    onMessage: { addListener: vi.fn() },
+    postMessage: vi.fn(),
+  };
+  onConnect.mock.calls[0][0](port);
+  const list = port.onMessage.addListener.mock.calls[0][0];
+  await Promise.all([
+    list(sample),
+    lookup({ ...sample, title: "ONE", author: "Dr. An Author" }),
+  ]);
+  expect(port.postMessage).toHaveBeenCalledWith({ titleId: null });
+  await lookup(sample);
+  await list(sample);
+  expect(request).toHaveBeenCalledTimes(2);
 });

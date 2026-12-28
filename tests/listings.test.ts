@@ -11,9 +11,11 @@ function card(kind = "tile", format = "book", title = "The Witch") {
     : `<div class="title-plank-gutter"><button class="title-plank-actions">${status}</button></div>`;
   const element = document.createElement("div");
   element.className = `${prefix} data-title_42 ${tile ? "data-title-tile-format_" + format : ""}`;
-  element.innerHTML = `<h3><a class="${prefix}-action"><span class="${prefix}-title">${title}</span></a>
-  <div aria-hidden="true" class="${prefix}-author"><a>Freida McFadden</a></div></h3>
-  <div class="cover-box data-format_${format}"></div>${button}`;
+  const facts = `<h3><a class="${prefix}-action"><span class="${prefix}-title">${title}</span></a>
+  <div aria-hidden="true" class="${prefix}-author"><a>Freida McFadden</a></div></h3>`;
+  element.innerHTML = tile
+    ? `<div class="title-tile-head"><div class="title-tile-facts">${facts}</div>${button}</div>`
+    : `${facts}<div class="cover-box data-format_${format}"></div>${button}`;
   return element;
 }
 
@@ -86,7 +88,17 @@ function enter(...elements: Element[]) {
   );
 }
 
+let observer: MutationObserver;
+const NativeObserver = MutationObserver;
+
 beforeEach(async () => {
+  vi.stubGlobal("MutationObserver", class {
+    constructor(callback: MutationCallback) {
+      observer = new NativeObserver(callback);
+      return observer;
+    }
+  });
+  vi.useFakeTimers();
   vi.resetModules();
   vi.stubGlobal(
     "IntersectionObserver",
@@ -113,9 +125,11 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  observer.disconnect();
   document.body.replaceChildren();
   observed.clear();
   ports.length = 0;
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -126,7 +140,7 @@ it("loads near the viewport, shares results and preserves the original buttons",
   const button = tile.querySelector("button")!;
   const original = button.outerHTML;
   document.body.append(tile, plank, distant, card("plank", "unknown"));
-  await Promise.resolve();
+  await vi.advanceTimersByTimeAsync(80);
   expect(observed.size).toBe(3);
   expect(ports).toHaveLength(0);
   enter(tile, plank);
@@ -138,7 +152,17 @@ it("loads near the viewport, shares results and preserves the original buttons",
   expect(ports).toHaveLength(1);
   for (const element of [tile, plank]) {
     const link = element.querySelector<HTMLAnchorElement>(".hoopla-indicator")!;
-    expect(link.previousElementSibling).toBe(element.querySelector("button"));
+    expect(link.nextElementSibling).toBe(element.querySelector("button"));
+    expect(link.tabIndex).toBe(0);
+    const control = element.querySelector("button")!;
+    const activate = vi.fn();
+    control.addEventListener("click", activate);
+    link.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true }),
+    );
+    expect(activate).not.toHaveBeenCalled();
+    control.click();
+    expect(activate).toHaveBeenCalledOnce();
     expect(link.href).toBe("https://www.hoopladigital.com/title/456");
     expect(link.target).toBe("_blank");
     expect(link.title).toBe("The Witch");
@@ -157,7 +181,7 @@ it("loads near the viewport, shares results and preserves the original buttons",
 it("keeps a list match independent of the detail row when opening and closing details", async () => {
   const tile = card();
   document.body.append(tile);
-  await Promise.resolve();
+  await vi.advanceTimersByTimeAsync(80);
   enter(tile);
   const detail = document.createElement("div");
   detail.className = "screen-title-details";
@@ -167,6 +191,7 @@ it("keeps a list match independent of the detail row when opening and closing de
     <ul class="title-details-actions-list"><li class="title-actions-item">
     <a href="/request"><span role="text">Borrow</span></a></li></ul>`;
   document.body.append(detail);
+  await vi.advanceTimersByTimeAsync(80);
   await vi.waitFor(() =>
     expect(
       detail.querySelector(".hoopla-lookup a")?.getAttribute("href"),
@@ -179,6 +204,7 @@ it("keeps a list match independent of the detail row when opening and closing de
     detail.querySelector(".hoopla-lookup a")?.getAttribute("href"),
   ).toMatch(/\/321$/);
   detail.setAttribute("aria-hidden", "true");
+  await vi.advanceTimersByTimeAsync(80);
   await vi.waitFor(() =>
     expect(detail.querySelector(".hoopla-lookup")).toBeNull(),
   );
@@ -190,7 +216,7 @@ it("keeps misses and errors silent across repeated intersections", async () => {
   const miss = card();
   const error = card("plank", "audiobook");
   document.body.append(miss, error);
-  await Promise.resolve();
+  await vi.advanceTimersByTimeAsync(80);
   enter(miss, error);
   ports[0].respond(null);
   ports[1].fail();
@@ -205,12 +231,12 @@ it("cleans up removed cards and rejects stale results after reuse", async () => 
   const removed = card("plank", "audiobook");
   const distant = card("plank");
   document.body.append(tile, removed, distant);
-  await Promise.resolve();
+  await vi.advanceTimersByTimeAsync(80);
   enter(tile, removed);
   removed.remove();
   distant.remove();
   tile.querySelector(".title-tile-title")!.textContent = "The Other Book";
-  await Promise.resolve();
+  await vi.advanceTimersByTimeAsync(80);
   expect(observed.has(distant)).toBe(false);
   expect(ports[0].disconnect).toHaveBeenCalled();
   expect(ports[1].disconnect).toHaveBeenCalled();
@@ -223,7 +249,45 @@ it("cleans up removed cards and rejects stale results after reuse", async () => 
     /\/3$/,
   );
   tile.querySelector(".title-tile-title")!.textContent = "Another Book";
-  await Promise.resolve();
+  await vi.advanceTimersByTimeAsync(80);
   expect(tile.querySelector(".hoopla-indicator")).toBeNull();
   expect(observed.has(tile)).toBe(true);
+});
+
+it("coalesces class changes and ignores indicator mutations", async () => {
+  const tile = card();
+  const queries = vi.spyOn(document, "querySelectorAll");
+  const scans = () =>
+    queries.mock.calls.filter(
+      ([selector]) => selector === ".title-tile, .title-plank",
+    );
+  document.body.append(tile);
+  await Promise.resolve();
+  tile.classList.add("active");
+  await Promise.resolve();
+  tile.classList.remove("active");
+  await vi.advanceTimersByTimeAsync(79);
+  expect(scans()).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(scans()).toHaveLength(1);
+  enter(tile);
+  ports[0].respond("456");
+  await vi.advanceTimersByTimeAsync(100);
+  expect(scans()).toHaveLength(1);
+  queries.mockRestore();
+});
+
+it("allows a new card to retry a failed lookup while the old card remains", async () => {
+  const first = card();
+  document.body.append(first);
+  await vi.advanceTimersByTimeAsync(80);
+  enter(first);
+  ports[0].fail();
+  const second = card("plank");
+  document.body.append(second);
+  await vi.advanceTimersByTimeAsync(80);
+  enter(second);
+  expect(ports).toHaveLength(2);
+  ports[1].respond("456");
+  expect(second.querySelector(".hoopla-indicator")).not.toBeNull();
 });

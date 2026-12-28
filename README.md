@@ -1,6 +1,6 @@
 # Hoopla for Libby
 
-This Firefox Manifest V3 extension checks Hoopla for ebooks and audiobooks on [Libby](https://libbyapp.com/). Matching books on lists show a blue Hoopla link under the library icon. On details, the extension adds a Hoopla row below Borrow, Place Hold or Notify Me. **Available** opens the title in a new tab. **Lookup failed** retries on click. **Checking…** and **Not Found** are disabled.
+This Firefox Manifest V3 extension checks Hoopla for ebooks and audiobooks on [Libby](https://libbyapp.com/). Matching books on lists show a blue Hoopla link to the left of the library icon. On details, the extension adds a Hoopla row below Borrow, Place Hold or Notify Me. **Available** opens the title in a new tab. **Lookup failed** retries on click. **Checking…** and **Not Found** are disabled.
 
 The extension sends titles to Hoopla as books approach the viewport or when you open details. It compares author and format locally. It uses anonymous requests and needs no Hoopla account or configuration.
 
@@ -56,7 +56,7 @@ The [GraphQL client](src/hoopla.ts) posts the captured `FilterSearch` operation 
 }
 ```
 
-The response contains `data.search.found`, `hits`, `aggregations` and `algorithm`. Each book hit supplies `title`, `primaryArtist.name`, `kind.name` and `titleId`. The background script shares concurrent searches by title and keeps successful results in Firefox's in-memory session storage. Errors allow a fresh request.
+The response contains `data.search.found`, `hits`, `aggregations` and `algorithm`. Each book hit supplies `title`, `primaryArtist.name`, `kind.name` and `titleId`. The background script shares concurrent searches by title and stores up to 2,000 matches and misses in Firefox local storage. Lists and details share results keyed by normalized title, author and format. Entries expire after seven days or at the next local calendar month, whichever comes first. Errors allow a fresh request.
 
 The matcher requires the same format and normalized author. It prefers an exact normalized title and allows a subtitle on one side. Multiple distinct IDs at the best match level yield Not Found. The verified `https://www.hoopladigital.com/title/{titleId}` route redirects to the appropriate format page.
 
@@ -70,10 +70,11 @@ The matcher requires the same format and normalized author. It prefers an exact 
 
 ### Lists
 
-1. In Firefox, search for a book with a known match. Check that the blue image sits below the library icon, shows the full title on hover and opens the matching Hoopla title in a new tab. Try Tab and Enter and check that the library button still works.
+1. In Firefox, search for a book with a known match. Check that the blue image sits about 4px to the left of the library icon, shows the full title on hover and opens the matching Hoopla title in a new tab. Try Tab and Enter and check that the library button still works.
 2. Repeat on a popular or curated list and a saved tag. Check that missing matches and failed lookups leave the list clear of Hoopla messages.
 3. Scroll down and back, change filters and pages, then open details and return. Check for one indicator per matching book and one row on details.
-4. Repeat at narrow widths and in both themes. Check alignment, focus contrast and clearance from covers and actions.
+4. Repeat at narrow widths and in both themes. Compare the library button position and action height before and after the indicator appears on tiles and planks. Check vertical alignment, focus contrast and clearance from text, covers and actions.
+5. In Firefox Network Monitor for the extension background, check that reopening a matched book from a list in details and reloading Libby reuse the result without a new Hoopla request.
 
 ### Details
 
