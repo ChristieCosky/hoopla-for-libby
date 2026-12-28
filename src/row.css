@@ -43,6 +43,7 @@
   border: 0;
   padding: 0;
   cursor: pointer;
+  width: 32px;
   flex: none;
   width: var(--hoopla-width);
   /* Reserve zero horizontal space so the library button stays put. */
@@ -98,6 +99,8 @@
   border-radius: 0;
   box-shadow: none;
   color: #e6e6e6;
+    left: -4px;
+  bottom: -3px;
   text-align: center;
   text-shadow:
     -1px -1px 1px #000,
