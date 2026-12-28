@@ -47,6 +47,10 @@ function readListing(
   return { book, anchor };
 }
 
+export function isTagListing(element: Element) {
+  return !!element.closest(".screen-tags-tag");
+}
+
 export function readTile(element: Element) {
   const format = readFormat(element, "data-title-tile-format_");
   const cover = readFormat(element.querySelector(".cover-box"));

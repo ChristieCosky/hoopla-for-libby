@@ -39,9 +39,12 @@ function startSearches() {
 async function lookup(
   book: Book,
   listener?: { port: Port; connected: boolean },
+  retry = false,
 ) {
-  const cached = await cachedMatch(book);
-  if (cached !== undefined) return cached;
+  if (!retry) {
+    const cached = await cachedMatch(book);
+    if (cached !== undefined) return cached;
+  }
   if (listener && !listener.connected) return null;
   const key = normalizeTitle(book.title);
   let search = pending.get(key);
@@ -77,7 +80,11 @@ async function lookup(
   return titleId;
 }
 
-browser.runtime.onMessage.addListener((book: Book) => lookup(book));
+browser.runtime.onMessage.addListener((message: Book | { cacheOnly: Book }) =>
+  "cacheOnly" in message
+    ? cachedMatch(message.cacheOnly).then((titleId) => ({ titleId }))
+    : lookup(message),
+);
 
 browser.runtime.onConnect.addListener((port) => {
   if (port.name !== LIST_LOOKUP) return;
@@ -86,9 +93,8 @@ browser.runtime.onConnect.addListener((port) => {
     listener.connected = false;
   });
   port.onMessage.addListener(async (message) => {
-    const titleId = await lookup(message as Book, listener).catch(
-      () => undefined,
-    );
+    const { book, retry } = message as { book: Book; retry: boolean };
+    const titleId = await lookup(book, listener, retry).catch(() => undefined);
     if (listener.connected)
       port.postMessage(titleId === undefined ? { failed: true } : { titleId });
   });

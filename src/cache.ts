@@ -46,10 +46,9 @@ export async function cachedMatch(book: Book) {
 
 // Serialize storage changes so overlapping searches cannot undo an eviction.
 let writes = ready;
-export function saveMatch(book: Book, titleId: string | null) {
+export async function saveMatch(book: Book, titleId: string | null) {
+  await ready;
   const key = PREFIX + lookupKey(book);
-  const previous = entries.get(key);
-  if (previous && valid(previous, Date.now())) return writes;
   const entry = { version: VERSION, timestamp: Date.now(), titleId };
   entries.delete(key);
   entries.set(key, entry);

@@ -1,8 +1,8 @@
 # Hoopla for Libby
 
-This Firefox Manifest V3 extension checks Hoopla for ebooks and audiobooks on [Libby](https://libbyapp.com/). Matching books on lists show a blue Hoopla link to the left of the library icon. On details, the extension adds a Hoopla row below Borrow, Place Hold or Notify Me. **Available** opens the title in a new tab. **Lookup failed** retries on click. **Checking…** and **Not Found** are disabled.
+This Firefox Manifest V3 extension checks Hoopla for ebooks and audiobooks on [Libby](https://libbyapp.com/). List indicators appear to the left of the library icon. Click a gray H to check availability or a blue H to open a match. On details, the extension adds a Hoopla row below Borrow, Place Hold or Notify Me. **Available** opens the title in a new tab. **Lookup failed** retries on click. **Checking…** and **Not Found** are disabled.
 
-The extension sends titles to Hoopla as books approach the viewport or when you open details. It compares author and format locally. It uses anonymous requests and needs no Hoopla account or configuration.
+The extension checks saved tag lists and details automatically. Search, popular and curated lists only send titles when you click an indicator. It compares author and format locally. It uses anonymous requests and needs no Hoopla account or configuration.
 
 ## Install and run
 
@@ -29,7 +29,7 @@ The private reference captures in `test-data/` are ignored by Git and unnecessar
 
 ## Integration
 
-The content script discovers `.title-tile` and `.title-plank` components by DOM structure. It reads the title and complete author credit, checks the tile format class or cover, and observes each book within 300 pixels of the viewport. Repeated books share a lookup. Removing the last copy cancels queued work. The background runs up to three searches at once. Only matches display the original 41 × 31 Hoopla image.
+The content script discovers `.title-tile` and `.title-plank` components by DOM structure. It reads the title and complete author credit, checks the tile format class or cover, and checks local storage for each book. On saved tags, it observes uncached books within 300 pixels of the viewport. Repeated books share a lookup. Removing the last copy cancels queued work. The background runs up to three searches at once. Both indicators measure 41 × 31 pixels. The gray H shows a spinner during a lookup, a cross for a miss, and an exclamation point for an error. Click a miss or error to request a fresh result.
 
 The script also reads the visible `.screen-title-details` outside hidden views.
 
@@ -70,9 +70,9 @@ The matcher requires the same format and normalized author. It prefers an exact 
 
 ### Lists
 
-1. In Firefox, search for a book with a known match. Check that the blue image sits about 4px to the left of the library icon, shows the full title on hover and opens the matching Hoopla title in a new tab. Try Tab and Enter and check that the library button still works.
-2. Repeat on a popular or curated list and a saved tag. Check that missing matches and failed lookups leave the list clear of Hoopla messages.
-3. Scroll down and back, change filters and pages, then open details and return. Check for one indicator per matching book and one row on details.
+1. In Firefox, search for an uncached book. Check that gray indicators appear without Hoopla requests. Click one and verify that only that book is checked. Check that the blue image sits about 4px to the left of the library icon, shows the full title on hover and opens the matching Hoopla title in a new tab. Try Tab and Enter and check that the library button still works.
+2. Repeat on a popular or curated list. On a saved tag, verify that uncached books are checked automatically near the viewport. Check that a miss shows a cross and a failed request shows an exclamation point. Click each to verify a fresh request.
+3. Scroll down and back, change filters and pages, then open details and return. Check for one indicator per supported book and one row on details.
 4. Repeat at narrow widths and in both themes. Compare the library button position and action height before and after the indicator appears on tiles and planks. Check vertical alignment, focus contrast and clearance from text, covers and actions.
 5. In Firefox Network Monitor for the extension background, check that reopening a matched book from a list in details and reloading Libby reuse the result without a new Hoopla request.
 

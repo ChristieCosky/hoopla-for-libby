@@ -92,12 +92,15 @@ let observer: MutationObserver;
 const NativeObserver = MutationObserver;
 
 beforeEach(async () => {
-  vi.stubGlobal("MutationObserver", class {
-    constructor(callback: MutationCallback) {
-      observer = new NativeObserver(callback);
-      return observer;
-    }
-  });
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      constructor(callback: MutationCallback) {
+        observer = new NativeObserver(callback);
+        return observer;
+      }
+    },
+  );
   vi.useFakeTimers();
   vi.resetModules();
   vi.stubGlobal(
@@ -118,7 +121,9 @@ beforeEach(async () => {
     runtime: {
       connect,
       getURL: (path: string) => "moz-extension://test/" + path,
-      sendMessage: vi.fn().mockResolvedValue("321"),
+      sendMessage: vi.fn(async (message) =>
+        "cacheOnly" in message ? {} : "321",
+      ),
     },
   });
   await import("../src/content");
@@ -126,6 +131,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   observer.disconnect();
+  document.body.className = "";
   document.body.replaceChildren();
   observed.clear();
   ports.length = 0;
@@ -139,6 +145,7 @@ it("loads near the viewport, shares results and preserves the original buttons",
   const distant = card("tile", "audiobook");
   const button = tile.querySelector("button")!;
   const original = button.outerHTML;
+  document.body.className = "screen-tags-tag";
   document.body.append(tile, plank, distant, card("plank", "unknown"));
   await vi.advanceTimersByTimeAsync(80);
   expect(observed.size).toBe(3);
@@ -165,8 +172,10 @@ it("loads near the viewport, shares results and preserves the original buttons",
     expect(activate).toHaveBeenCalledOnce();
     expect(link.href).toBe("https://www.hoopladigital.com/title/456");
     expect(link.target).toBe("_blank");
-    expect(link.title).toBe("The Witch");
-    expect(link.getAttribute("aria-label")).toBe("Available on Hoopla");
+    expect(link.title).toBe("Available on Hoopla — The Witch");
+    expect(link.getAttribute("aria-label")).toBe(
+      "Available on Hoopla — The Witch",
+    );
     expect(link.querySelector("img")?.src).toBe(
       "moz-extension://test/hoopla.png",
     );
@@ -182,7 +191,7 @@ it("keeps a list match independent of the detail row when opening and closing de
   const tile = card();
   document.body.append(tile);
   await vi.advanceTimersByTimeAsync(80);
-  enter(tile);
+  indicator(tile).click();
   const detail = document.createElement("div");
   detail.className = "screen-title-details";
   detail.innerHTML = `<h1 class="screen-title-details-title">Another Book</h1>
@@ -212,7 +221,12 @@ it("keeps a list match independent of the detail row when opening and closing de
   expect(ports).toHaveLength(1);
 });
 
-it("keeps misses and errors silent across repeated intersections", async () => {
+function indicator(element: Element) {
+  return element.querySelector<HTMLButtonElement>(".hoopla-indicator")!;
+}
+
+it("distinguishes misses and failures and retries only on click", async () => {
+  document.body.className = "screen-tags-tag";
   const miss = card();
   const error = card("plank", "audiobook");
   document.body.append(miss, error);
@@ -222,7 +236,23 @@ it("keeps misses and errors silent across repeated intersections", async () => {
   ports[1].fail();
   enter(miss, error);
   expect(ports).toHaveLength(2);
-  expect(document.querySelector(".hoopla-indicator")).toBeNull();
+  expect(indicator(miss).dataset.status).toBe("missing");
+  expect(indicator(miss).title).toBe("Not found on Hoopla — click to recheck");
+  expect(indicator(error).dataset.status).toBe("failed");
+  expect(indicator(error).title).toBe("Hoopla lookup failed — click to retry");
+  for (const element of [miss, error]) {
+    expect(indicator(element).querySelector("img")?.src).toContain(
+      "hoopla-inactive.png",
+    );
+    indicator(element).click();
+  }
+  expect(ports).toHaveLength(4);
+  expect(ports[2].postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ retry: true }),
+  );
+  expect(ports[3].postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ retry: true }),
+  );
   expect(observed.size).toBe(0);
 });
 
@@ -230,6 +260,7 @@ it("cleans up removed cards and rejects stale results after reuse", async () => 
   const tile = card();
   const removed = card("plank", "audiobook");
   const distant = card("plank");
+  document.body.className = "screen-tags-tag";
   document.body.append(tile, removed, distant);
   await vi.advanceTimersByTimeAsync(80);
   enter(tile, removed);
@@ -242,7 +273,9 @@ it("cleans up removed cards and rejects stale results after reuse", async () => 
   expect(ports[1].disconnect).toHaveBeenCalled();
   ports[0].respond("1");
   ports[1].respond("2");
-  expect(document.querySelector(".hoopla-indicator")).toBeNull();
+  expect(
+    document.querySelector(".hoopla-indicator")?.getAttribute("data-status"),
+  ).toBe("unchecked");
   enter(tile);
   ports[2].respond("3");
   expect(tile.querySelector(".hoopla-indicator")?.getAttribute("href")).toMatch(
@@ -250,7 +283,9 @@ it("cleans up removed cards and rejects stale results after reuse", async () => 
   );
   tile.querySelector(".title-tile-title")!.textContent = "Another Book";
   await vi.advanceTimersByTimeAsync(80);
-  expect(tile.querySelector(".hoopla-indicator")).toBeNull();
+  expect(
+    tile.querySelector(".hoopla-indicator")?.getAttribute("data-status"),
+  ).toBe("unchecked");
   expect(observed.has(tile)).toBe(true);
 });
 
@@ -270,24 +305,107 @@ it("coalesces class changes and ignores indicator mutations", async () => {
   expect(scans()).toHaveLength(0);
   await vi.advanceTimersByTimeAsync(1);
   expect(scans()).toHaveLength(1);
-  enter(tile);
+  indicator(tile).click();
   ports[0].respond("456");
   await vi.advanceTimersByTimeAsync(100);
   expect(scans()).toHaveLength(1);
   queries.mockRestore();
 });
 
-it("allows a new card to retry a failed lookup while the old card remains", async () => {
-  const first = card();
-  document.body.append(first);
+it.each(["screen-search", "screen-library-list", "unknown"])(
+  "checks only the clicked book in %s",
+  async (context) => {
+    document.body.className = context;
+    const first = card();
+    const second = card("plank", "book", "Another Book");
+    document.body.append(first, second);
+    await vi.advanceTimersByTimeAsync(80);
+    expect(observed.size).toBe(0);
+    expect(ports).toHaveLength(0);
+    const button = indicator(first);
+    expect(button.dataset.status).toBe("unchecked");
+    expect(button.title).toBe("Check Hoopla availability");
+    expect(button.querySelector("img")?.src).toContain("hoopla-inactive.png");
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    button.click();
+    expect(indicator(first).disabled).toBe(true);
+    expect(indicator(first).dataset.status).toBe("checking");
+    expect(indicator(first).getAttribute("aria-busy")).toBe("true");
+    expect(indicator(first).title).toBe("Checking Hoopla…");
+    indicator(first).click();
+    expect(ports).toHaveLength(1);
+    expect(ports[0].postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ retry: false }),
+    );
+    expect(indicator(second).dataset.status).toBe("unchecked");
+  },
+);
+
+it("shows cached matches and misses without starting a search", async () => {
+  vi.mocked(browser.runtime.sendMessage)
+    .mockResolvedValueOnce({ titleId: "123" })
+    .mockResolvedValueOnce({ titleId: null });
+  const match = card();
+  const miss = card("plank", "audiobook");
+  document.body.append(match, miss);
   await vi.advanceTimersByTimeAsync(80);
-  enter(first);
-  ports[0].fail();
-  const second = card("plank");
-  document.body.append(second);
+  expect(
+    match.querySelector("a.hoopla-indicator")?.getAttribute("href"),
+  ).toMatch(/\/123$/);
+  expect(indicator(miss).dataset.status).toBe("missing");
+  expect(ports).toHaveLength(0);
+});
+
+it("reevaluates a reused card when entering and leaving a tag list", async () => {
+  const tile = card();
+  document.body.append(tile);
   await vi.advanceTimersByTimeAsync(80);
-  enter(second);
-  expect(ports).toHaveLength(2);
-  ports[1].respond("456");
-  expect(second.querySelector(".hoopla-indicator")).not.toBeNull();
+  expect(observed.has(tile)).toBe(false);
+  document.body.className = "screen-tags-tag";
+  await vi.advanceTimersByTimeAsync(80);
+  expect(observed.has(tile)).toBe(true);
+  document.body.className = "screen-library-list";
+  await vi.advanceTimersByTimeAsync(80);
+  expect(observed.has(tile)).toBe(false);
+  enter(tile);
+  expect(ports).toHaveLength(0);
+  document.body.className = "screen-tags-tag";
+  await vi.advanceTimersByTimeAsync(80);
+  enter(tile);
+  expect(ports).toHaveLength(1);
+  expect(tile.querySelectorAll(".hoopla-indicator")).toHaveLength(1);
+});
+
+it("waits for cache results on tags and ignores a delayed response after a click", async () => {
+  const pending = Promise.withResolvers<{ titleId: string }>();
+  vi.mocked(browser.runtime.sendMessage).mockReturnValueOnce(pending.promise);
+  document.body.className = "screen-tags-tag";
+  const tile = card();
+  document.body.append(tile);
+  await vi.advanceTimersByTimeAsync(80);
+  expect(observed.has(tile)).toBe(false);
+  indicator(tile).click();
+  pending.resolve({ titleId: "123" });
+  await Promise.resolve();
+  expect(indicator(tile).dataset.status).toBe("checking");
+  ports[0].respond("456");
+  expect(indicator(tile).getAttribute("href")).toMatch(/\/456$/);
+});
+
+it("updates an unchecked card when details return the same book", async () => {
+  const tile = card();
+  document.body.append(tile);
+  await vi.advanceTimersByTimeAsync(80);
+  const detail = document.createElement("div");
+  detail.className = "screen-title-details";
+  detail.innerHTML = `<h1 class="screen-title-details-title">The Witch</h1>
+    <div class="screen-title-details-attribution">Freida McFadden</div>
+    <div class="screen-title-details-jacket"><div class="cover-box data-format_book"></div></div>
+    <ul class="title-details-actions-list"><li class="title-actions-item">
+    <a href="/request"><span role="text">Borrow</span></a></li></ul>`;
+  document.body.append(detail);
+  await vi.advanceTimersByTimeAsync(80);
+  expect(indicator(tile).getAttribute("href")).toMatch(/\/321$/);
+  expect(ports).toHaveLength(0);
 });

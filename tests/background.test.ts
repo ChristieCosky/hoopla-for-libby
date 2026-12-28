@@ -8,7 +8,7 @@ afterEach(() => {
 
 async function startBackground(request: typeof fetch, onConnect = vi.fn()) {
   const cache: Record<string, unknown> = {};
-  let lookup!: (book: Book) => Promise<string | null>;
+  let lookup!: (book: Book | { cacheOnly: Book }) => Promise<unknown>;
   vi.stubGlobal("browser", {
     runtime: {
       onConnect: { addListener: onConnect },
@@ -31,7 +31,7 @@ async function startBackground(request: typeof fetch, onConnect = vi.fn()) {
   vi.stubGlobal("fetch", request);
   vi.resetModules();
   await import("../src/background");
-  return (book: Book) => lookup(book);
+  return lookup;
 }
 
 it("limits shared searches to three and drops abandoned queued titles", async () => {
@@ -58,8 +58,7 @@ it("limits shared searches to three and drops abandoned queued titles", async ()
   };
   onConnect.mock.calls[0][0](port);
   const abandoned = port.onMessage.addListener.mock.calls[0][0]({
-    ...book,
-    title: "Obsolete",
+    book: { ...book, title: "Obsolete" },
   });
   results.push(lookup({ ...book, title: "Four" }));
   await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
@@ -184,11 +183,77 @@ it("retries malformed responses and shares a normalized list lookup with details
   onConnect.mock.calls[0][0](port);
   const list = port.onMessage.addListener.mock.calls[0][0];
   await Promise.all([
-    list(sample),
+    list({ book: sample }),
     lookup({ ...sample, title: "ONE", author: "Dr. An Author" }),
   ]);
   expect(port.postMessage).toHaveBeenCalledWith({ titleId: null });
   await lookup(sample);
-  await list(sample);
+  await list({ book: sample });
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("reads only cached entries and refreshes a cached miss on explicit retry", async () => {
+  const onConnect = vi.fn();
+  const request = vi.fn(emptySearch);
+  const lookup = await startBackground(request, onConnect);
+  const read = () => lookup({ cacheOnly: sample });
+  expect(await read()).toEqual({ titleId: undefined });
+  expect(request).not.toHaveBeenCalled();
+  await lookup(sample);
+  expect(await read()).toEqual({ titleId: null });
+  const port = {
+    name: "hoopla-list",
+    onDisconnect: { addListener: vi.fn() },
+    onMessage: { addListener: vi.fn() },
+    postMessage: vi.fn(),
+  };
+  onConnect.mock.calls[0][0](port);
+  const list = port.onMessage.addListener.mock.calls[0][0];
+  const before = Date.now();
+  vi.setSystemTime(before + 1000);
+  request.mockResolvedValueOnce(
+    Response.json({
+      data: {
+        search: {
+          found: 1,
+          hits: [
+            {
+              title: sample.title,
+              primaryArtist: { name: sample.author },
+              titleId: "123",
+              kind: { name: sample.format },
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await list({ book: sample, retry: true });
+  expect(port.postMessage).toHaveBeenCalledWith({ titleId: "123" });
+  expect(await read()).toEqual({ titleId: "123" });
+  expect(await lookup(sample)).toBe("123");
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(Object.values(await browser.storage.local.get(null))).toEqual([
+    expect.objectContaining({ timestamp: before + 1000, titleId: "123" }),
+  ]);
+});
+
+it("waits for storage initialization before saving a match", async () => {
+  const stored = Promise.withResolvers<Record<string, unknown>>();
+  const set = vi.fn();
+  vi.stubGlobal("browser", {
+    storage: { local: { get: () => stored.promise, set } },
+  });
+  vi.resetModules();
+  const { saveMatch, cachedMatch } = await import("../src/cache");
+  const saving = saveMatch(sample, "123");
+  stored.resolve({
+    'lookup:["one","an author","EBOOK"]': {
+      version: 1,
+      timestamp: Date.now(),
+      titleId: null,
+    },
+  });
+  await saving;
+  expect(await cachedMatch(sample)).toBe("123");
 });

@@ -1,5 +1,5 @@
 import { readDetail, sameBook } from "./libby";
-import { updateListings } from "./listings";
+import { updateListings, applyDetailMatch } from "./listings";
 import { createRow, showMatch, showStatus } from "./row";
 import type { Book } from "./book";
 
@@ -37,8 +37,11 @@ async function lookup(book: Book, row: HTMLElement) {
   if (current?.row !== row) return;
   if (titleId === undefined)
     showStatus(row, "Lookup failed", () => lookup(book, row));
-  else if (titleId) showMatch(row, titleId);
-  else showStatus(row, "Not Found");
+  else {
+    applyDetailMatch(book, titleId);
+    if (titleId) showMatch(row, titleId);
+    else showStatus(row, "Not Found");
+  }
 }
 
 function isExtensionChange(change: MutationRecord) {

@@ -34,17 +34,49 @@ function hooplaLink(titleId: string) {
   return link;
 }
 
-export function createIndicator(titleId: string, title: string) {
-  const link = hooplaLink(titleId);
-  link.className = "hoopla-indicator";
-  link.title = title;
-  link.setAttribute("aria-label", "Available on Hoopla");
+const tooltips = {
+  unchecked: "Check Hoopla availability",
+  checking: "Checking Hoopla…",
+  missing: "Not found on Hoopla — click to recheck",
+  failed: "Hoopla lookup failed — click to retry",
+};
+
+export type Availability =
+  { status: keyof typeof tooltips } | { status: "available"; titleId: string };
+
+export function createIndicator(
+  result: Availability,
+  title: string,
+  check: () => void,
+) {
+  const available = result.status === "available";
+  const control = available
+    ? hooplaLink(result.titleId)
+    : document.createElement("button");
+  if (control instanceof HTMLButtonElement) {
+    control.type = "button";
+    control.disabled = result.status === "checking";
+    control.onclick = check;
+  }
+  control.className = "hoopla-indicator";
+  control.dataset.status = result.status;
+  control.title =
+    result.status === "available"
+      ? `Available on Hoopla — ${title}`
+      : tooltips[result.status];
+  control.setAttribute(
+    "aria-label",
+    available ? control.title : `${control.title} — ${title}`,
+  );
+  if (result.status === "checking") control.setAttribute("aria-busy", "true");
   const image = document.createElement("img");
   image.alt = "";
-  image.src = browser.runtime.getURL("hoopla.png");
-  link.append(image);
-  link.addEventListener("click", (event) => event.stopPropagation());
-  return link;
+  image.src = browser.runtime.getURL(
+    available ? "hoopla.png" : "hoopla-inactive.png",
+  );
+  control.append(image);
+  control.addEventListener("click", (event) => event.stopPropagation());
+  return control;
 }
 
 function showAction(row: HTMLElement, action: HTMLElement, status: string) {

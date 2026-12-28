@@ -27,6 +27,11 @@
 }
 
 .hoopla-indicator {
+  position: relative;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
   flex: none;
   width: var(--hoopla-width);
   /* Reserve zero horizontal space so the library button stays put. */
@@ -41,4 +46,53 @@
 .hoopla-indicator:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
+}
+
+.hoopla-indicator:disabled {
+  cursor: wait;
+}
+
+.hoopla-indicator:is(
+    [data-status="missing"],
+    [data-status="failed"],
+    [data-status="checking"]
+  )::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #333;
+  color: white;
+  font: bold 16px/16px sans-serif;
+  text-align: center;
+}
+
+.hoopla-indicator[data-status="missing"]::after {
+  content: "×";
+}
+
+.hoopla-indicator[data-status="failed"]::after {
+  content: "!";
+}
+
+.hoopla-indicator[data-status="checking"]::after {
+  content: "";
+  box-sizing: border-box;
+  border: 3px solid #333;
+  border-top-color: white;
+  animation: hoopla-spin 0.8s linear infinite;
+}
+
+@keyframes hoopla-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hoopla-indicator[data-status="checking"]::after {
+    animation: none;
+  }
 }

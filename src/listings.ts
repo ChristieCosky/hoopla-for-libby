@@ -1,6 +1,12 @@
-import { LIST_LOOKUP, lookupKey } from "./book";
-import { readPlank, readTile, sameBook, type LibbyBook } from "./libby";
-import { createIndicator } from "./row";
+import { LIST_LOOKUP, lookupKey, type Book } from "./book";
+import {
+  isTagListing,
+  readPlank,
+  readTile,
+  sameBook,
+  type LibbyBook,
+} from "./libby";
+import { createIndicator, type Availability } from "./row";
 
 const listings = ".title-tile, .title-plank";
 function readListing(element: Element) {
@@ -13,106 +19,135 @@ interface Listing {
   element: Element;
   book: LibbyBook;
   anchor: Element;
-  lookup?: Lookup;
-  indicator?: HTMLAnchorElement;
+  lookup: Lookup;
+  indicator?: HTMLElement;
+  observed: boolean;
 }
 
 interface Lookup {
   port?: browser.runtime.Port;
   subscribers: Set<Listing>;
-  result:
-    | { status: "pending" | "missing" | "failed" }
-    | { status: "matched"; titleId: string };
+  result: Availability;
+  readingCache: boolean;
 }
 
 const components = new Map<Element, Listing>();
 const lookups = new Map<string, Lookup>();
 
-function refreshListing(listing: Listing) {
-  const { element } = listing;
-  const current =
-    element.isConnected && element.matches(listings) && readListing(element);
-  if (!current || !sameBook(current.book, listing.book)) {
-    removeListing(element, listing);
-    return;
-  }
-  listing.anchor = current.anchor;
-  showIndicator(listing);
-}
-
 function showIndicator(listing: Listing) {
-  if (listing.lookup?.result.status !== "matched") return;
-  const titleId = listing.lookup.result.titleId;
-  listing.indicator ??= createIndicator(titleId, listing.book.title);
-  if (listing.anchor.previousElementSibling !== listing.indicator)
-    listing.anchor.before(listing.indicator);
+  const { lookup, anchor, indicator } = listing;
+  if (
+    indicator?.dataset.status !== lookup.result.status ||
+    (lookup.result.status === "available" &&
+      !indicator?.getAttribute("href")?.endsWith("/" + lookup.result.titleId))
+  ) {
+    const control = createIndicator(lookup.result, listing.book.title, () => {
+      if (refreshListing(listing)) requestMatch(listing, true);
+    });
+    indicator?.remove();
+    listing.indicator = control;
+  }
+  if (listing.indicator && anchor.previousElementSibling !== listing.indicator)
+    anchor.before(listing.indicator);
 }
 
-function startLookup(book: LibbyBook) {
+function setResult(lookup: Lookup, result: Availability) {
+  lookup.result = result;
+  for (const listing of lookup.subscribers) refreshListing(listing);
+}
+
+function matchResult(titleId: string | null): Availability {
+  return titleId ? { status: "available", titleId } : { status: "missing" };
+}
+
+export function applyDetailMatch(book: Book, titleId: string | null) {
+  const lookup = lookups.get(lookupKey(book));
+  if (lookup && !lookup.port) setResult(lookup, matchResult(titleId));
+}
+
+async function readCache(book: Book, lookup: Lookup) {
+  const response = await browser.runtime
+    .sendMessage({ cacheOnly: book })
+    .catch(() => undefined);
+  lookup.readingCache = false;
+  if (lookup.result.status !== "unchecked") return;
+  setResult(lookup, response?.titleId === undefined
+    ? { status: "unchecked" }
+    : matchResult(response.titleId));
+}
+
+function requestMatch(listing: Listing, manual: boolean) {
+  const { book, lookup } = listing;
+  const { status } = lookup.result;
+  if (status === "checking" || status === "available") return;
+  if (!manual && status !== "unchecked") return;
   const port = browser.runtime.connect({ name: LIST_LOOKUP });
-  const lookup: Lookup = {
-    result: { status: "pending" },
-    port,
-    subscribers: new Set(),
-  };
+  lookup.port = port;
+  setResult(lookup, { status: "checking" });
   port.onDisconnect.addListener(() => {
-    if (lookup.port) lookup.result = { status: "failed" };
+    if (lookup.port !== port) return;
     lookup.port = undefined;
+    setResult(lookup, { status: "failed" });
   });
   port.onMessage.addListener((message) => {
-    if (!lookup.port) return;
-    const { titleId } = message as { titleId?: string | null };
+    if (lookup.port !== port) return;
     lookup.port = undefined;
     port.disconnect();
-    if (!titleId) {
-      lookup.result = { status: titleId === null ? "missing" : "failed" };
-      return;
-    }
-    lookup.result = { status: "matched", titleId };
-    for (const listing of lookup.subscribers) refreshListing(listing);
+    const { titleId } = message as { titleId?: string | null };
+    setResult(
+      lookup,
+      titleId === undefined ? { status: "failed" } : matchResult(titleId),
+    );
   });
-  port.postMessage(book);
-  return lookup;
-}
-
-function requestMatch(listing: Listing) {
-  const key = lookupKey(listing.book);
-  const existing = lookups.get(key);
-  const lookup =
-    !existing || existing.result.status === "failed"
-      ? startLookup(listing.book)
-      : existing;
-  lookups.set(key, lookup);
-  lookup.subscribers.add(listing);
-  listing.lookup = lookup;
-  showIndicator(listing);
+  port.postMessage({ book, retry: status !== "unchecked" });
 }
 
 const viewport = new IntersectionObserver(
   (entries) => {
     for (const entry of entries) {
       const listing = components.get(entry.target);
-      if (!entry.isIntersecting || !listing || listing.lookup) continue;
-      viewport.unobserve(entry.target);
-      requestMatch(listing);
+      if (!entry.isIntersecting || !listing || !refreshListing(listing))
+        continue;
+      if (listing.observed) requestMatch(listing, false);
     }
   },
   { rootMargin: "300px 0px" },
 );
 
-function removeListing(element: Element, listing: Listing) {
+function removeListing(listing: Listing) {
+  const { element, lookup } = listing;
   components.delete(element);
   viewport.unobserve(element);
   listing.indicator?.remove();
-  const lookup = listing.lookup;
-  if (!lookup) return;
   lookup.subscribers.delete(listing);
   if (!lookup.subscribers.size) {
-    lookup.port?.disconnect();
+    const port = lookup.port;
     lookup.port = undefined;
-    const key = lookupKey(listing.book);
-    if (lookups.get(key) === lookup) lookups.delete(key);
+    port?.disconnect();
+    lookups.delete(lookupKey(listing.book));
   }
+}
+
+function refreshListing(listing: Listing) {
+  const { element } = listing;
+  const current =
+    element.isConnected && element.matches(listings) && readListing(element);
+  if (!current || !sameBook(current.book, listing.book)) {
+    removeListing(listing);
+    return false;
+  }
+  listing.anchor = current.anchor;
+  const automatic =
+    isTagListing(element) &&
+    !listing.lookup.readingCache &&
+    listing.lookup.result.status === "unchecked";
+  if (automatic !== listing.observed) {
+    listing.observed = automatic;
+    if (automatic) viewport.observe(element);
+    else viewport.unobserve(element);
+  }
+  showIndicator(listing);
+  return true;
 }
 
 export function updateListings() {
@@ -120,9 +155,22 @@ export function updateListings() {
   for (const element of document.querySelectorAll(listings)) {
     if (components.has(element) || element.closest('[aria-hidden="true"]'))
       continue;
-    const listing = readListing(element);
-    if (!listing) continue;
-    components.set(element, { element, ...listing });
-    viewport.observe(element);
+    const metadata = readListing(element);
+    if (!metadata) continue;
+    const key = lookupKey(metadata.book);
+    let lookup = lookups.get(key);
+    if (!lookup) {
+      lookup = {
+        readingCache: true,
+        subscribers: new Set(),
+        result: { status: "unchecked" },
+      };
+      lookups.set(key, lookup);
+      void readCache(metadata.book, lookup);
+    }
+    const listing = { element, ...metadata, lookup, observed: false };
+    components.set(element, listing);
+    lookup.subscribers.add(listing);
+    refreshListing(listing);
   }
 }
