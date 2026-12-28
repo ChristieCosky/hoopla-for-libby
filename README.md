@@ -17,6 +17,31 @@ npm run build
 2. Select **Load Temporary Add-on** and choose `dist/manifest.json`.
 3. Reload any open Libby tabs and open a book detail page. Firefox removes the temporary extension when it quits.
 
+## Notes to Reviewer
+
+This extension is written in TypeScript and bundled using esbuild.
+
+**Build environment:**
+- Operating system: Windows, macOS, or Linux
+- Node.js: 22.13 or later
+- npm: Included with Node.js
+
+**Build instructions:**
+
+1. Install Node.js 22.13 or later from https://nodejs.org/.
+2. Extract the submitted source ZIP.
+3. Open a terminal in the extracted directory.
+4. Run `npm ci` to install the dependencies specified in `package-lock.json`.
+5. Run `npm run build` to type-check and bundle the extension.
+6. The resulting extension files are generated in `dist/`.
+
+The build script is defined in `package.json` and executes TypeScript validation followed by `build.mjs`, which uses esbuild.
+
+The source archive contains the original TypeScript source files, build scripts, dependency lockfile, and README.
+
+The extension makes anonymous requests to Hoopla's catalog API. No Hoopla account, test credentials, or configuration is required.
+
+
 ## Development
 
 - `npm run dev` watches TypeScript and CSS and writes bundles to `dist/`. Restart the watcher after manifest changes. Use **Reload** in `about:debugging` and refresh Libby after edits.
