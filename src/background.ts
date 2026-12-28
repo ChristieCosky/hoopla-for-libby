@@ -80,10 +80,13 @@ async function lookup(
   return titleId;
 }
 
-browser.runtime.onMessage.addListener((message: Book | { cacheOnly: Book }) =>
-  "cacheOnly" in message
-    ? cachedMatch(message.cacheOnly).then((titleId) => ({ titleId }))
-    : lookup(message),
+browser.runtime.onMessage.addListener(
+  (message: Book | { cacheOnly: Book } | { retry: Book }) => {
+    if ("cacheOnly" in message)
+      return cachedMatch(message.cacheOnly).then((titleId) => ({ titleId }));
+    if ("retry" in message) return lookup(message.retry, undefined, true);
+    return lookup(message);
+  },
 );
 
 browser.runtime.onConnect.addListener((port) => {

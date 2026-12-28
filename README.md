@@ -1,6 +1,6 @@
 # Hoopla for Libby
 
-This Firefox Manifest V3 extension checks Hoopla for ebooks and audiobooks on [Libby](https://libbyapp.com/). List indicators appear to the left of the library icon. Click a gray H to check availability or a blue H to open a match. On details, the extension adds a Hoopla row below Borrow, Place Hold or Notify Me. **Available** opens the title in a new tab. **Lookup failed** retries on click. **Checking…** and **Not Found** are disabled.
+This Firefox Manifest V3 extension checks Hoopla for ebooks and audiobooks on [Libby](https://libbyapp.com/). List indicators appear to the left of the library icon. Click a gray H to check availability or a blue H to open a match. On details, the extension adds a Hoopla row below Borrow, Place Hold or Notify Me. Click the row to open a blue H match in a new tab or retry a gray H with a cross or exclamation point. The row is disabled while the spinner is visible.
 
 The extension checks saved tag lists and details automatically. Search, popular and curated lists only send titles when you click an indicator. It compares author and format locally. It uses anonymous requests and needs no Hoopla account or configuration.
 
@@ -79,11 +79,11 @@ The matcher requires the same format and normalized author. It prefers an exact 
 
 ### Details
 
-1. Open an ebook in Libby. Confirm the row appears once between Borrow and Read Sample and changes from Checking… to a result.
-2. Try _Drunk on Lies Sober on Truth_ by Andrew Horner as an ebook. Check that Available opens the correct ebook in a new tab. Try a title missing from Hoopla and confirm Not Found is disabled.
+1. Open an ebook in Libby. Confirm the row appears once between Borrow and Read Sample with Hoopla on the left and a spinner on the right that changes to a result.
+2. Try _Drunk on Lies Sober on Truth_ by Andrew Horner as an ebook. Check that the blue H opens the correct ebook in a new tab. Try a title missing from Hoopla and click the row with the cross to recheck.
 3. Open _The Calamity Club_ by Kathryn Stockett as an audiobook. Check that the row follows Borrow or Place Hold and precedes Play Sample. Confirm the link opens the audiobook.
 4. Navigate between titles without refreshing, then return to search. Check that the row updates once per book and disappears on exit.
-5. Load an uncached book with the network disconnected after the Libby page loads. Restore connectivity and activate Lookup failed to retry.
+5. Load an uncached book with the network disconnected after the Libby page loads. Restore connectivity and activate the row with the exclamation point to retry.
 6. Use Tab and Enter to check focus and activation. Compare spacing, dividers, hover and text contrast in both Libby themes.
 
 Catalog examples reflect the Firefox smoke test and may change over time.

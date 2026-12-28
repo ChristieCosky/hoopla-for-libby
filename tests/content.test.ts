@@ -46,6 +46,28 @@ it("reads ebook and audiobook metadata and the primary action", () => {
   expect(readDetail()?.anchor.textContent).toBe("Place Hold");
 });
 
+function expectStatus(status: string, accessibleLabel: string) {
+  const row = document.querySelector(".hoopla-lookup")!;
+  expect(row.getAttribute("aria-live")).toBe("polite");
+  expect(row.getAttribute("aria-atomic")).toBe("true");
+  const action = row.querySelector<HTMLElement>(".halo")!;
+  expect(action.getAttribute("aria-label")).toBe(accessibleLabel);
+  expect(action.firstElementChild?.textContent).toBe("Hoopla");
+  expect(action.textContent?.trim()).toBe("Hoopla");
+  const svg = action.querySelector("svg")!;
+  expect(action.lastElementChild).toBe(svg);
+  expect(svg.getAttribute("aria-hidden")).toBe("true");
+  expect(svg.hasAttribute("tabindex")).toBe(false);
+  expect(svg.getAttribute("viewBox")).toBe("0 0 96 96");
+  expect(svg.querySelector("rect")?.getAttribute("fill")).toBe(
+    status === "available" ? "#006dc4" : "#626262",
+  );
+  expect(svg.querySelector("[data-symbol]")?.getAttribute("data-symbol")).toBe(
+    status === "available" ? undefined : status,
+  );
+  if (status !== "checking") expect(action.tabIndex).toBe(0);
+}
+
 it("tracks navigation, ignores stale responses and retries only on demand", async () => {
   const first = Promise.withResolvers<string>();
   sendMessage
@@ -57,7 +79,8 @@ it("tracks navigation, ignores stale responses and retries only on demand", asyn
   await import("../src/content");
   const row = () => document.querySelector(".hoopla-lookup");
   expect(row()?.querySelector("button")?.disabled).toBe(true);
-  expect(row()?.textContent).toContain("Checking");
+  expectStatus("checking", "Checking Hoopla availability");
+  row()?.querySelector("button")?.click();
   expect(row()?.previousElementSibling?.textContent).toBe("Borrow");
   expect(row()?.nextElementSibling?.textContent).toBe("Read Sample");
   document.body.append(document.createElement("div"));
@@ -66,7 +89,7 @@ it("tracks navigation, ignores stale responses and retries only on demand", asyn
   display(true);
   first.resolve("123");
   await vi.advanceTimersByTimeAsync(200);
-  expect(row()?.textContent).toContain("Lookup failed");
+  expectStatus("failed", "Hoopla lookup failed. Click to retry");
   expect(row()?.previousElementSibling?.textContent).toBe("Place Hold");
   expect(sendMessage).toHaveBeenCalledTimes(2);
   row()?.querySelector("button")?.click();
@@ -75,6 +98,7 @@ it("tracks navigation, ignores stale responses and retries only on demand", asyn
     "https://www.hoopladigital.com/title/19769978",
   );
   expect(row()?.querySelector("a")?.target).toBe("_blank");
+  expect(row()?.querySelector("a")?.rel).toBe("noopener noreferrer");
   expect(document.querySelectorAll(".hoopla-lookup")).toHaveLength(1);
   display(false, true);
   document.querySelector("h1")!.textContent = "The Happiness\u00a0Trap";
@@ -88,12 +112,26 @@ it("tracks navigation, ignores stale responses and retries only on demand", asyn
   });
   expect(row()?.previousElementSibling?.textContent).toBe("Notify Me");
   expect(row()?.nextElementSibling?.textContent).toBe("Read Sample");
-  expect(row()?.textContent).toContain("Available");
+  expectStatus("available", "Available on Hoopla");
   expect(document.querySelectorAll(".hoopla-lookup")).toHaveLength(1);
   display();
   await vi.advanceTimersByTimeAsync(200);
-  expect(row()?.textContent).toContain("Not Found");
+  expectStatus("missing", "Not found on Hoopla. Click to recheck");
+  expect(row()?.querySelector("button")?.disabled).toBe(false);
+  sendMessage
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce("456");
+  row()?.querySelector("button")?.click();
+  expect(sendMessage).toHaveBeenLastCalledWith({ retry: readDetail()?.book });
   expect(row()?.querySelector("button")?.disabled).toBe(true);
+  await vi.advanceTimersByTimeAsync(200);
+  expectStatus("failed", "Hoopla lookup failed. Click to retry");
+  row()?.querySelector("button")?.click();
+  expect(sendMessage).toHaveBeenLastCalledWith({ retry: readDetail()?.book });
+  await vi.advanceTimersByTimeAsync(200);
+  expect(row()?.querySelector("a")?.href).toBe(
+    "https://www.hoopladigital.com/title/456",
+  );
   document
     .querySelector(".view-train-car")
     ?.setAttribute("aria-hidden", "true");

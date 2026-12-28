@@ -5,6 +5,12 @@
   gap: 0.35em;
 }
 
+.hoopla-lookup > .halo > svg {
+  width: 1.5em;
+  height: 1.5em;
+  flex-shrink: 0;
+}
+
 .hoopla-lookup > .halo:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -3px;
@@ -41,6 +47,7 @@
   cursor: wait;
 }
 
+.hoopla-lookup [data-symbol="checking"],
 .hoopla-indicator [data-symbol="checking"] {
   transform-box: fill-box;
   transform-origin: center;
@@ -54,6 +61,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .hoopla-lookup [data-symbol="checking"],
   .hoopla-indicator [data-symbol="checking"] {
     animation: none;
   }

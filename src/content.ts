@@ -24,11 +24,13 @@ function updateDetail() {
   void lookup(detail.book, row);
 }
 
-async function lookup(book: Book, row: HTMLElement) {
-  showStatus(row, "Checking…");
+async function lookup(book: Book, row: HTMLElement, recheck = false) {
+  showStatus(row, "checking");
   let titleId: string | null | undefined;
   try {
-    titleId = await browser.runtime.sendMessage(book);
+    titleId = await browser.runtime.sendMessage(
+      recheck ? { retry: book } : book,
+    );
   } catch {
     titleId = undefined;
   }
@@ -36,11 +38,11 @@ async function lookup(book: Book, row: HTMLElement) {
   updateDetail();
   if (current?.row !== row) return;
   if (titleId === undefined)
-    showStatus(row, "Lookup failed", () => lookup(book, row));
+    showStatus(row, "failed", () => lookup(book, row, recheck));
   else {
     applyDetailMatch(book, titleId);
     if (titleId) showMatch(row, titleId);
-    else showStatus(row, "Not Found");
+    else showStatus(row, "missing", () => lookup(book, row, true));
   }
 }
 

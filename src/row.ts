@@ -6,24 +6,30 @@ export function createRow() {
   return row;
 }
 
+const detailLabels = {
+  available: "Available on Hoopla",
+  checking: "Checking Hoopla availability",
+  missing: "Not found on Hoopla. Click to recheck",
+  failed: "Hoopla lookup failed. Click to retry",
+};
+
 export function showStatus(
   row: HTMLElement,
-  status: "Checking…" | "Not Found" | "Lookup failed",
+  status: "checking" | "missing" | "failed",
   retry?: () => void,
 ) {
   const button = document.createElement("button");
   button.type = "button";
-  button.disabled = !retry;
+  button.disabled = status === "checking";
   if (retry) {
     button.onclick = retry;
-    button.title = "Retry Hoopla lookup";
-    button.setAttribute("aria-label", "Hoopla lookup failed. Retry");
+    button.title = detailLabels[status];
   }
   showAction(row, button, status);
 }
 
 export function showMatch(row: HTMLElement, titleId: string) {
-  showAction(row, hooplaLink(titleId), "Available");
+  showAction(row, hooplaLink(titleId), "available");
 }
 
 function hooplaLink(titleId: string) {
@@ -62,7 +68,7 @@ export function createIndicator(
   control.dataset.status = result.status;
   control.title =
     result.status === "available"
-      ? `Available on Hoopla — ${title}`
+      ? `${detailLabels.available} — ${title}`
       : tooltips[result.status];
   control.setAttribute(
     "aria-label",
@@ -106,12 +112,15 @@ const statusSymbols = {
   </g>`,
 };
 
-function showAction(row: HTMLElement, action: HTMLElement, status: string) {
+function showAction(
+  row: HTMLElement,
+  action: HTMLElement,
+  status: keyof typeof detailLabels,
+) {
   action.className = "halo";
+  action.setAttribute("aria-label", detailLabels[status]);
   const label = document.createElement("span");
   label.textContent = "Hoopla";
-  const result = document.createElement("span");
-  result.textContent = status;
-  action.append(label, result);
+  action.append(label, createStatusIcon(status));
   row.replaceChildren(action);
 }

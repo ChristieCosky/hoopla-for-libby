@@ -8,7 +8,9 @@ afterEach(() => {
 
 async function startBackground(request: typeof fetch, onConnect = vi.fn()) {
   const cache: Record<string, unknown> = {};
-  let lookup!: (book: Book | { cacheOnly: Book }) => Promise<unknown>;
+  let lookup!: (
+    book: Book | { cacheOnly: Book } | { retry: Book },
+  ) => Promise<unknown>;
   vi.stubGlobal("browser", {
     runtime: {
       onConnect: { addListener: onConnect },
@@ -189,6 +191,16 @@ it("retries malformed responses and shares a normalized list lookup with details
   expect(port.postMessage).toHaveBeenCalledWith({ titleId: null });
   await lookup(sample);
   await list({ book: sample });
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("rechecks a cached detail miss only on explicit retry", async () => {
+  const request = vi.fn(emptySearch);
+  const lookup = await startBackground(request);
+  expect(await lookup(sample)).toBeNull();
+  expect(await lookup(sample)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(await lookup({ retry: sample })).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
 });
 
