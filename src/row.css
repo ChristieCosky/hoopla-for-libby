@@ -43,6 +43,11 @@
   margin-inline: calc(-1 * var(--hoopla-space)) var(--hoopla-gap);
 }
 
+/* Libby's tile artwork sits slightly below the center of its button. */
+.title-tile-head > .hoopla-indicator {
+  top: 2px;
+}
+
 .hoopla-indicator img {
   display: block;
   width: 100%;

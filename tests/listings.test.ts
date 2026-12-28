@@ -432,7 +432,7 @@ it("drops a pending click when the card is reused before the cache responds", as
   expect(indicator(tile).dataset.status).toBe("unchecked");
 });
 
-it("overrides a vertical plank gutter without changing the tile direction", async () => {
+it("centers both flex rows and offsets only the tile indicator", async () => {
   const style = document.createElement("style");
   style.textContent =
     `
@@ -455,9 +455,17 @@ it("overrides a vertical plank gutter without changing the tile direction", asyn
     expect(indicator(plank).nextElementSibling).toBe(
       plank.querySelector(".title-plank-actions"),
     );
+    const head = getComputedStyle(tile.querySelector(".title-tile-head")!);
+    expect(head.flexDirection).toBe("row");
+    expect(head.alignItems).toBe("center");
+    expect(head.getPropertyValue("--hoopla-gap")).toBe("4px");
+    const tileIndicator = getComputedStyle(indicator(tile));
+    expect(tileIndicator.position).toBe("relative");
+    expect(tileIndicator.top).toBe("2px");
+    expect(getComputedStyle(indicator(plank)).top).toBe("");
     expect(
-      getComputedStyle(tile.querySelector(".title-tile-head")!).flexDirection,
-    ).toBe("row");
+      getComputedStyle(tile.querySelector(".title-tile-status")!).top,
+    ).toBe("");
   } finally {
     style.remove();
   }
@@ -467,63 +475,30 @@ it.each([
   ["available", "Borrow"],
   ["wait-list", "Place Hold"],
   ["notify", "Notify Me"],
-])(
-  "aligns tile artwork and preserves plank controls for %s (%s)",
-  async (status, label) => {
-    const resize = vi.fn();
-    const disconnect = vi.fn();
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(callback: ResizeObserverCallback) {
-          resize.mockImplementation(callback);
-        }
-        observe() {}
-        disconnect = disconnect;
-      },
-    );
-    const tile = card();
-    const plank = card("plank");
-    const controls = [tile, plank].map((element) =>
-      element.querySelector("button")!,
-    );
-    const clicks = vi.fn();
-    for (const control of controls) {
-      control.onclick = clicks;
-      control.title = label;
-      const availability = control.querySelector(".title-status")!;
-      availability.classList.add(`data-icon_${status}`);
-      availability.innerHTML =
-        '<div class="title-status-icon"></div><div class="title-status-badge"></div>';
-    }
-    document.body.append(tile, plank);
-    await vi.advanceTimersByTimeAsync(80);
-    const icon = tile.querySelector(".title-status-icon")!;
-    const image = indicator(tile).querySelector("img")!;
-    let iconTop = 12;
-    icon.getBoundingClientRect = () => new DOMRect(50, iconTop, 32, 32);
-    image.getBoundingClientRect = () =>
-      new DOMRect(
-        5,
-        10.5 + (parseFloat(indicator(tile).style.top) || 0),
-        41,
-        31,
-      );
-    resize();
-    expect(indicator(tile).style.top).toBe("2px");
-    iconTop = 14;
-    resize();
-    expect(indicator(tile).style.top).toBe("4px");
-    expect(indicator(plank).style.top).toBe("");
-    expect(indicator(tile).nextElementSibling).toBe(controls[0]);
-    expect(indicator(plank).nextElementSibling).toBe(controls[1]);
-    for (const control of controls) control.click();
-    expect(clicks).toHaveBeenCalledTimes(2);
-    tile.remove();
-    await vi.advanceTimersByTimeAsync(80);
-    expect(disconnect).toHaveBeenCalledOnce();
-  },
-);
+])("preserves tile and plank controls for %s (%s)", async (status, label) => {
+  const tile = card();
+  const plank = card("plank");
+  const controls = [tile, plank].map((element) =>
+    element.querySelector("button")!,
+  );
+  const clicks = vi.fn();
+  for (const control of controls) {
+    control.onclick = clicks;
+    control.title = label;
+    const availability = control.querySelector(".title-status")!;
+    availability.classList.add(`data-icon_${status}`);
+    availability.innerHTML =
+      '<div class="title-status-icon"></div><div class="title-status-badge"></div>';
+  }
+  document.body.append(tile, plank);
+  await vi.advanceTimersByTimeAsync(80);
+  expect(indicator(tile).tabIndex).toBe(0);
+  expect(indicator(plank).tabIndex).toBe(0);
+  expect(indicator(tile).nextElementSibling).toBe(controls[0]);
+  expect(indicator(plank).nextElementSibling).toBe(controls[1]);
+  for (const control of controls) control.click();
+  expect(clicks).toHaveBeenCalledTimes(2);
+});
 
 it("keeps the miss and error badges on the left and spinner on the right", () => {
   const style = document.createElement("style");

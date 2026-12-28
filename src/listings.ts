@@ -21,7 +21,6 @@ interface Listing {
   anchor: Element;
   lookup: Lookup;
   indicator?: HTMLElement;
-  alignment?: ResizeObserver;
   observed: boolean;
 }
 
@@ -34,27 +33,6 @@ interface Lookup {
 
 const components = new Map<Element, Listing>();
 const lookups = new Map<string, Lookup>();
-
-function observeTileAlignment(anchor: Element, indicator: HTMLElement) {
-  if (!anchor.matches(".title-tile-status")) return;
-  const icon = anchor.querySelector(".title-status-icon");
-  const image = indicator.querySelector("img");
-  if (!icon || !image || !anchor.parentElement) return;
-  const observer = new ResizeObserver(() => {
-    const libby = icon.getBoundingClientRect();
-    const hoopla = image.getBoundingClientRect();
-    if (!libby.height || !hoopla.height) return;
-    // The image bounds already include the previous offset.
-    const offset = parseFloat(indicator.style.top) || 0;
-    const difference =
-      libby.top + libby.height / 2 - (hoopla.top + hoopla.height / 2);
-    if (difference) indicator.style.top = `${offset + difference}px`;
-  });
-  observer.observe(anchor.parentElement);
-  observer.observe(icon);
-  observer.observe(image);
-  return observer;
-}
 
 function showIndicator(listing: Listing) {
   const { lookup, anchor, indicator } = listing;
@@ -69,14 +47,8 @@ function showIndicator(listing: Listing) {
     indicator?.remove();
     listing.indicator = control;
   }
-  if (
-    listing.indicator &&
-    anchor.previousElementSibling !== listing.indicator
-  ) {
+  if (listing.indicator && anchor.previousElementSibling !== listing.indicator)
     anchor.before(listing.indicator);
-    listing.alignment?.disconnect();
-    listing.alignment = observeTileAlignment(anchor, listing.indicator);
-  }
 }
 
 function setResult(lookup: Lookup, result: Availability) {
@@ -158,7 +130,6 @@ function removeListing(listing: Listing) {
   const { element, lookup } = listing;
   components.delete(element);
   viewport.unobserve(element);
-  listing.alignment?.disconnect();
   listing.indicator?.remove();
   lookup.subscribers.delete(listing);
   if (!lookup.subscribers.size) {
