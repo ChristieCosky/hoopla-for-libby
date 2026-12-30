@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "diagnose": "node --experimental-strip-types diagnostics/cli.ts",
     "build": "tsc --noEmit && node build.mjs",
     "dev": "node build.mjs --watch",
     "lint": "eslint .",
@@ -12,12 +13,14 @@
   },
   "devDependencies": {
     "@types/firefox-webext-browser": "^120.0.0",
+    "@types/node": "^22.13.10",
+    "csv-parse": "^6.2.1",
     "esbuild": "^0.27.0",
+    "eslint": "^9.39.0",
+    "jsdom": "^27.0.0",
+    "prettier": "^3.7.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.50.0",
-    "eslint": "^9.39.0",
-    "prettier": "^3.7.0",
-    "vitest": "^4.0.0",
-    "jsdom": "^27.0.0"
+    "vitest": "^4.0.0"
   }
 }

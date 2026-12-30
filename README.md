@@ -52,6 +52,39 @@ The extension makes anonymous requests to Hoopla's catalog API. No Hoopla accoun
 
 The private reference captures in `test-data/` are ignored by Git and unnecessary for installation or testing.
 
+## Hoopla search diagnostics
+
+After `npm ci`, put the CSV in `diagnostics/input/`. This command sends live anonymous requests to Hoopla from Node.js, bypassing the Firefox cache.
+
+```sh
+npm run diagnose -- diagnostics/input/libbytag-hoopla---titles.csv
+```
+
+Use this header and quote fields containing commas, quotes or line breaks. Double embedded quotes.
+
+```csv
+Libby,title,author,isbn,Plugin Found?,Hoopla
+(ebook),"A Title, Revised","Author One, Author Two",9780306406157,n,(audio)
+```
+
+Use `ebook`, `audio` or `audiobook` with optional parentheses. The Hoopla column records one verified format. Use `none` for a verified negative control or leave it blank for unknown availability. Previous results are `y`, `n` or blank. Valid ISBN-10 and ISBN-13 values are recorded for reference. Invalid and scientific-notation values become null.
+
+Combine `--title "revised"` for a normalized substring search with `--missed` for previous `n` rows. Requests run sequentially with a one-second pause between books. Set `--delay-ms 500` to change it. HTTP 429 allows two retries after 1 and 2 seconds, extended by Retry-After up to 30 seconds. A longer requested wait ends the lookup with an error.
+
+Each run updates three files after every lookup in a timestamped directory under `diagnostics/reports/`.
+
+- `summary.md` counts matches, misses, errors, changes from previous results and failure classifications. Rates use verified positives with completed searches. False positives use completed negative controls.
+- `results.csv` records each outcome, selected link, returned hit count, failure details and elapsed milliseconds including retries.
+- `diagnostics.jsonl` includes the request, attempts, page counts, normalized fields, candidates, exclusions and matching decisions. Error descriptions omit raw exception text and response bodies.
+
+The search covers page one. A miss leaves catalog presence uncertain. Pagination indicates unseen hits. Ambiguous IDs and conflicting evidence remain undetermined. The current search requests all titles and has no local availability filter, so availability rejection cannot be inferred.
+
+Both local directories are ignored by Git. Package only `dist/` for the extension. For source submissions use the extension sources, manifest, build scripts and dependency files, excluding diagnostics and tests.
+
+### Future matching requirements
+
+Availability should be independent of Libby format. Either an ebook or audiobook should qualify. Retain both matches when available and prefer the ebook link. ISBN differences should allow cross-format and cross-edition matches. Exclude summaries, study guides and companion books when matching the original work.
+
 ## Integration
 
 The content script discovers `.title-tile` and `.title-plank` components by DOM structure. It reads the title and complete author credit, checks the tile format class or cover, and checks local storage for each book. On saved tags, it observes uncached books within 300 pixels of the viewport. Repeated books share a lookup. Removing the last copy cancels queued work. The background runs up to three searches at once. The Hoopla card scales with Libby's library icon. The gray H shows a spinner during a lookup, a cross for a miss, and an exclamation point for an error. Click a miss or error to request a fresh result.

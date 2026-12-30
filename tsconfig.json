@@ -4,8 +4,10 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
     "skipLibCheck": true,
     "types": ["firefox-webext-browser"]
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "diagnostics/*.ts"]
 }

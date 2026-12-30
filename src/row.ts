@@ -1,3 +1,5 @@
+import { hooplaTitleUrl } from "./hoopla";
+
 export function createRow() {
   const row = document.createElement("li");
   row.className = "title-actions-item hoopla-lookup";
@@ -34,7 +36,7 @@ export function showMatch(row: HTMLElement, titleId: string) {
 
 function hooplaLink(titleId: string) {
   const link = document.createElement("a");
-  link.href = `https://www.hoopladigital.com/title/${titleId}`;
+  link.href = hooplaTitleUrl(titleId);
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   return link;

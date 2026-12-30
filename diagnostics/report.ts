@@ -1,0 +1,140 @@
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Diagnostic } from "./lookup.ts";
+
+function csvRow(values: unknown[]) {
+  return (
+    values
+      .map((value) => '"' + String(value ?? "").replaceAll('"', '""') + '"')
+      .join(",") + "\r\n"
+  );
+}
+
+function resultRow({
+  book,
+  result,
+  selected,
+  url,
+  returned,
+  failure,
+  details,
+  durationMs,
+}: Diagnostic) {
+  return csvRow([
+    book.title,
+    book.author,
+    book.format,
+    book.knownFormat,
+    book.previous,
+    result,
+    selected?.format,
+    selected?.titleId,
+    url,
+    returned,
+    failure,
+    details,
+    durationMs,
+  ]);
+}
+
+type SummaryRecord = Pick<
+  Diagnostic,
+  "book" | "result" | "selected" | "failure"
+>;
+
+function successRate(records: SummaryRecord[]) {
+  const successes = records.filter((row) => row.selected).length;
+  return records.length
+    ? `${successes}/${records.length} (${((100 * successes) / records.length).toFixed(1)}%)`
+    : "N/A";
+}
+
+function summarize(records: SummaryRecord[]) {
+  const completed = records.filter((row) => row.result !== "error");
+  const positives = completed.filter(
+    (row) => row.book.knownFormat && row.book.knownFormat !== "none",
+  );
+  const controls = completed.filter((row) => row.book.knownFormat === "none");
+  const lines = [
+    "# Hoopla search diagnostics",
+    "",
+    `- Total records processed — ${records.length}`,
+    `- Successful lookups — ${completed.filter((row) => row.selected).length}`,
+    `- False negatives — ${positives.filter((row) => !row.selected).length}`,
+    `- API errors — ${records.length - completed.length}`,
+    `- Previously successful, now missed — ${completed.filter((row) => row.book.previous === "y" && !row.selected).length}`,
+    `- Previously missed, now successful — ${completed.filter((row) => row.book.previous === "n" && row.selected).length}`,
+  ];
+  if (records.some((row) => row.book.knownFormat === "none"))
+    lines.push(
+      `- False positives — ${controls.filter((row) => row.selected).length} of ${controls.length} completed controls`,
+    );
+  lines.push(
+    "",
+    "## Success rates for verified positives",
+    "",
+    "API errors excluded.",
+    "",
+  );
+  for (const format of ["EBOOK", "AUDIOBOOK"]) {
+    lines.push(
+      `- Libby ${format} — ${successRate(positives.filter((row) => row.book.format === format))}`,
+    );
+    lines.push(
+      `- Known Hoopla ${format} — ${successRate(positives.filter((row) => row.book.knownFormat === format))}`,
+    );
+  }
+  lines.push(
+    `- Same format — ${successRate(positives.filter((row) => row.book.format === row.book.knownFormat))}`,
+    `- Cross-format — ${successRate(positives.filter((row) => row.book.format !== row.book.knownFormat))}`,
+    "",
+    "## Failure classifications",
+    "",
+  );
+  for (const failure of new Set(records.map((row) => row.failure))) {
+    if (failure)
+      lines.push(
+        `- ${failure} — ${records.filter((row) => row.failure === failure).length}`,
+      );
+  }
+  return lines.join("\n") + "\n";
+}
+
+export function createReport(root: string) {
+  mkdirSync(root, { recursive: true });
+  const directory = mkdtempSync(
+    join(root, new Date().toISOString().replaceAll(":", "-") + "-"),
+  );
+  const csv = join(directory, "results.csv");
+  const jsonl = join(directory, "diagnostics.jsonl");
+  const records: SummaryRecord[] = [];
+  writeFileSync(
+    csv,
+    csvRow([
+      "Title",
+      "Author",
+      "Libby format",
+      "Known Hoopla format",
+      "Previous result",
+      "Current result",
+      "Matched Hoopla format",
+      "Matched Hoopla ID",
+      "Matched Hoopla URL",
+      "Candidate count",
+      "Failure classification",
+      "Failure details",
+      "Duration (ms)",
+    ]),
+  );
+  writeFileSync(jsonl, "");
+  return {
+    directory,
+    append(record: Diagnostic) {
+      appendFileSync(jsonl, JSON.stringify(record) + "\n");
+      appendFileSync(csv, resultRow(record));
+      const { book, result, selected, failure } = record;
+      records.push({ book, result, selected, failure });
+      writeFileSync(join(directory, "summary.md"), summarize(records));
+    },
+  };
+}
