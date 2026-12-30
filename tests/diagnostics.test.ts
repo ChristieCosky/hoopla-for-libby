@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { parse } from "csv-parse/sync";
 import { readBenchmark } from "../diagnostics/benchmark";
+import { replayCapture } from "../diagnostics/replay";
 import { diagnose } from "../diagnostics/lookup";
 import { createReport } from "../diagnostics/report";
 import { matchBook } from "../src/book";
@@ -69,9 +70,7 @@ it.each([
     1,
     "Author matching rejection",
   ],
-  [[{ ...hit, kind: { name: "AUDIOBOOK" } }], 1, "Format rejection"],
   [[{ ...hit, title: "Other" }], 50, "Pagination limitation"],
-  [[hit, { ...hit, titleId: "43" }], 2, "Undetermined"],
 ] as const)(
   "classifies %j with %i total hits as %s",
   async (hits, found, failure) => {
@@ -96,10 +95,11 @@ it("shares exact-title precedence with production and records discarded hits", a
     matchBook(
       book,
       result.candidates.map((candidate) => candidate.hit),
-    ),
+    )?.titleId,
   );
   expect(result.selected?.titleId).toBe("42");
-  expect(result.candidates[0].reasons).toEqual(["exact title preferred"]);
+  expect(result.match?.matches).toHaveLength(2);
+  expect(result.match?.preference).toContain("exact title");
   expect(result.excluded[0].format).toBe("MUSIC");
   expect(result.request).toEqual(
     JSON.parse(String(fetchMock.mock.calls[0][1]?.body)),
@@ -190,6 +190,61 @@ it("persists each lookup and separates controls, verified misses and errors", as
     expect(summary).toContain("False positives — 1");
     expect(summary).toContain("API errors — 1");
     expect(summary).toContain("Cross-format — 0/1");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("replays captured candidates without network or changes to the source", async () => {
+  const root = mkdtempSync(join(tmpdir(), "hoopla-"));
+  try {
+    vi.stubGlobal("fetch", fetchMock);
+    const source = join(root, "input.jsonl");
+    const capture = JSON.stringify({
+      book: { ...book, author: "John Smith, Jane Doe" },
+      result: "not found",
+      found: 2,
+      returned: 2,
+      excluded: [],
+      candidates: [
+        {
+          hit: {
+            titleId: "42",
+            author: "Jane Doe",
+            title: "Story",
+            format: "AUDIOBOOK",
+          },
+        },
+        {
+          hit: {
+            titleId: "43",
+            author: "Jane Doe",
+            title: "Story",
+            format: "EBOOK",
+          },
+        },
+      ],
+    });
+    writeFileSync(source, capture);
+    const directory = replayCapture(source, root);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(readFileSync(source, "utf8")).toBe(capture);
+    const read = (name: string) => readFileSync(join(directory, name), "utf8");
+    expect(read("summary.md")).toContain("Newly successful — 1");
+    expect(read("summary.md")).toContain("Remaining false negatives — 0");
+    expect(JSON.parse(read("diagnostics.jsonl"))).toMatchObject({
+      authors: [{ normalized: "john smith" }, { normalized: "jane doe" }],
+      candidates: [{ matchingAuthors: [{ name: "Jane Doe" }] }, {}],
+      failure: null,
+      selected: { titleId: "43" },
+    });
+    expect(parse(read("results.csv"), { columns: true })).toMatchObject([
+      {
+        "Available formats": "EBOOK, AUDIOBOOK",
+        "Qualifying match count": "2",
+        "Captured result": "not found",
+      },
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

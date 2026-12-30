@@ -75,15 +75,16 @@ async function lookup(
   startSearches();
   const hits = await search.result.promise;
   if (!search.started) return null;
-  const titleId = matchBook(book, hits);
-  await saveMatch(book, titleId);
-  return titleId;
+  const result = matchBook(book, hits);
+  const link = result && { titleId: result.titleId, formats: result.formats };
+  await saveMatch(book, link);
+  return link;
 }
 
 browser.runtime.onMessage.addListener(
   (message: Book | { cacheOnly: Book } | { retry: Book }) => {
     if ("cacheOnly" in message)
-      return cachedMatch(message.cacheOnly).then((titleId) => ({ titleId }));
+      return cachedMatch(message.cacheOnly).then((match) => ({ match }));
     if ("retry" in message) return lookup(message.retry, undefined, true);
     return lookup(message);
   },
@@ -97,8 +98,8 @@ browser.runtime.onConnect.addListener((port) => {
   });
   port.onMessage.addListener(async (message) => {
     const { book, retry } = message as { book: Book; retry: boolean };
-    const titleId = await lookup(book, listener, retry).catch(() => undefined);
+    const match = await lookup(book, listener, retry).catch(() => undefined);
     if (listener.connected)
-      port.postMessage(titleId === undefined ? { failed: true } : { titleId });
+      port.postMessage(match === undefined ? { failed: true } : { match });
   });
 });

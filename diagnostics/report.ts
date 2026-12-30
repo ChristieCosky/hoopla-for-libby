@@ -14,6 +14,8 @@ function resultRow({
   book,
   result,
   selected,
+  match,
+  capturedResult,
   url,
   returned,
   failure,
@@ -27,6 +29,9 @@ function resultRow({
     book.knownFormat,
     book.previous,
     result,
+    capturedResult,
+    match?.formats.join(", "),
+    match?.matches.length ?? 0,
     selected?.format,
     selected?.titleId,
     url,
@@ -39,7 +44,7 @@ function resultRow({
 
 type SummaryRecord = Pick<
   Diagnostic,
-  "book" | "result" | "selected" | "failure"
+  "book" | "result" | "selected" | "failure" | "capturedResult"
 >;
 
 function successRate(records: SummaryRecord[]) {
@@ -65,6 +70,27 @@ function summarize(records: SummaryRecord[]) {
     `- Previously successful, now missed — ${completed.filter((row) => row.book.previous === "y" && !row.selected).length}`,
     `- Previously missed, now successful — ${completed.filter((row) => row.book.previous === "n" && row.selected).length}`,
   ];
+  if (records.some((row) => row.capturedResult)) {
+    const gained = completed.filter(
+      (row) => row.capturedResult === "not found" && row.selected,
+    );
+    const lost = completed.filter(
+      (row) => row.capturedResult === "available" && !row.selected,
+    );
+    lines.push(
+      "",
+      "## Compared with capture",
+      "",
+      `- Newly successful — ${gained.length}`,
+      `- Previously successful, now missed — ${lost.length}`,
+      `- Remaining false negatives — ${positives.filter((row) => !row.selected).length}`,
+    );
+    for (const row of [...gained, ...lost]) {
+      lines.push(
+        `- ${row.selected ? "Recovered" : "Lost"} (record ${row.book.record}) — ${row.book.title.replace(/\s+/g, " ")}`,
+      );
+    }
+  }
   if (records.some((row) => row.book.knownFormat === "none"))
     lines.push(
       `- False positives — ${controls.filter((row) => row.selected).length} of ${controls.length} completed controls`,
@@ -117,6 +143,9 @@ export function createReport(root: string) {
       "Known Hoopla format",
       "Previous result",
       "Current result",
+      "Captured result",
+      "Available formats",
+      "Qualifying match count",
       "Matched Hoopla format",
       "Matched Hoopla ID",
       "Matched Hoopla URL",
@@ -132,8 +161,8 @@ export function createReport(root: string) {
     append(record: Diagnostic) {
       appendFileSync(jsonl, JSON.stringify(record) + "\n");
       appendFileSync(csv, resultRow(record));
-      const { book, result, selected, failure } = record;
-      records.push({ book, result, selected, failure });
+      const { book, result, selected, failure, capturedResult } = record;
+      records.push({ book, result, selected, failure, capturedResult });
       writeFileSync(join(directory, "summary.md"), summarize(records));
     },
   };

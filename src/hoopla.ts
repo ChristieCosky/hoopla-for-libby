@@ -2,10 +2,6 @@ import type { CatalogTitle } from "./book";
 
 const endpoint = "https://patron-api-gateway.hoopladigital.com/graphql";
 
-export function hooplaTitleUrl(titleId: string) {
-  return `https://www.hoopladigital.com/title/${titleId}`;
-}
-
 const query = `
 query FilterSearch($criteria: SearchCriteria!, $sort: Sort) {
  search(criteria: $criteria, sort: $sort) {

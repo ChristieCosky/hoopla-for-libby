@@ -1,4 +1,4 @@
-import { hooplaTitleUrl } from "./hoopla";
+import { hooplaTitleUrl, type MatchLink } from "./book";
 
 export function createRow() {
   const row = document.createElement("li");
@@ -30,13 +30,20 @@ export function showStatus(
   showAction(row, button, status);
 }
 
-export function showMatch(row: HTMLElement, titleId: string) {
-  showAction(row, hooplaLink(titleId), "available");
+export function showMatch(row: HTMLElement, match: MatchLink) {
+  const link = hooplaLink(match);
+  showAction(row, link, "available");
+  link.setAttribute("aria-label", link.title);
 }
 
-function hooplaLink(titleId: string) {
+function hooplaLink(match: MatchLink) {
   const link = document.createElement("a");
-  link.href = hooplaTitleUrl(titleId);
+  link.href = hooplaTitleUrl(match.titleId);
+  link.dataset.formats = match.formats.join(",");
+  const formats = match.formats.map((format) =>
+    format === "EBOOK" ? "ebook" : "audiobook",
+  );
+  link.title = `${detailLabels.available} (${formats.join(" and ")})`;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   return link;
@@ -50,7 +57,7 @@ const tooltips = {
 };
 
 export type Availability =
-  { status: keyof typeof tooltips } | { status: "available"; titleId: string };
+  { status: keyof typeof tooltips } | { status: "available"; match: MatchLink };
 
 export function createIndicator(
   result: Availability,
@@ -59,7 +66,7 @@ export function createIndicator(
 ) {
   const available = result.status === "available";
   const control = available
-    ? hooplaLink(result.titleId)
+    ? hooplaLink(result.match)
     : document.createElement("button");
   if (control instanceof HTMLButtonElement) {
     control.type = "button";
@@ -70,7 +77,7 @@ export function createIndicator(
   control.dataset.status = result.status;
   control.title =
     result.status === "available"
-      ? `${detailLabels.available} — ${title}`
+      ? `${control.title} — ${title}`
       : tooltips[result.status];
   control.setAttribute(
     "aria-label",

@@ -85,6 +85,7 @@ it("shares concurrent searches, retries errors and reuses persistent results aft
     author: "Kathryn Stockett",
     format: "AUDIOBOOK",
   };
+  const audioMatch = { titleId: "19769978", formats: ["AUDIOBOOK"] };
   const hit = {
     title: book.title,
     titleId: "19769978",
@@ -101,16 +102,17 @@ it("shares concurrent searches, retries errors and reuses persistent results aft
   await expect(lookup(book)).rejects.toThrow("Offline");
   expect(
     await Promise.all([lookup(book), lookup({ ...book, format: "EBOOK" })]),
-  ).toEqual(["19769978", null]);
+  ).toEqual([audioMatch, audioMatch]);
   vi.resetModules();
   await import("../src/background");
-  expect(await lookup({ ...book, title: book.title.toUpperCase() })).toBe(
-    "19769978",
+  expect(await lookup({ ...book, title: book.title.toUpperCase() })).toEqual(
+    audioMatch,
   );
-  expect(await lookup({ ...book, format: "EBOOK" })).toBeNull();
+  expect(await lookup({ ...book, format: "EBOOK" })).toEqual(audioMatch);
   expect(request).toHaveBeenCalledTimes(2);
 });
 
+const ebook = { titleId: "123", formats: ["EBOOK" as const] };
 const sample: Book = { title: "One", author: "An Author", format: "EBOOK" };
 const emptySearch = async () =>
   Response.json({ data: { search: { found: 0, hits: [] } } });
@@ -140,18 +142,18 @@ it.each([
   const lookup = await startBackground(request);
   const miss = { ...sample, author: "Other Author" };
   expect(await Promise.all([lookup(sample), lookup(miss)])).toEqual([
-    "123",
+    ebook,
     null,
   ]);
   vi.setSystemTime(expires.getTime() - 1);
   expect(await Promise.all([lookup(sample), lookup(miss)])).toEqual([
-    "123",
+    ebook,
     null,
   ]);
   expect(request).toHaveBeenCalledOnce();
   vi.setSystemTime(expires);
   expect(await Promise.all([lookup(sample), lookup(miss)])).toEqual([
-    "123",
+    ebook,
     null,
   ]);
   expect(request).toHaveBeenCalledTimes(2);
@@ -188,7 +190,7 @@ it("retries malformed responses and shares a normalized list lookup with details
     list({ book: sample }),
     lookup({ ...sample, title: "ONE", author: "Dr. An Author" }),
   ]);
-  expect(port.postMessage).toHaveBeenCalledWith({ titleId: null });
+  expect(port.postMessage).toHaveBeenCalledWith({ match: null });
   await lookup(sample);
   await list({ book: sample });
   expect(request).toHaveBeenCalledTimes(2);
@@ -209,10 +211,10 @@ it("reads only cached entries and refreshes a cached miss on explicit retry", as
   const request = vi.fn(emptySearch);
   const lookup = await startBackground(request, onConnect);
   const read = () => lookup({ cacheOnly: sample });
-  expect(await read()).toEqual({ titleId: undefined });
+  expect(await read()).toEqual({ match: undefined });
   expect(request).not.toHaveBeenCalled();
   await lookup(sample);
-  expect(await read()).toEqual({ titleId: null });
+  expect(await read()).toEqual({ match: null });
   const port = {
     name: "hoopla-list",
     onDisconnect: { addListener: vi.fn() },
@@ -241,12 +243,12 @@ it("reads only cached entries and refreshes a cached miss on explicit retry", as
     }),
   );
   await list({ book: sample, retry: true });
-  expect(port.postMessage).toHaveBeenCalledWith({ titleId: "123" });
-  expect(await read()).toEqual({ titleId: "123" });
-  expect(await lookup(sample)).toBe("123");
+  expect(port.postMessage).toHaveBeenCalledWith({ match: ebook });
+  expect(await read()).toEqual({ match: ebook });
+  expect(await lookup(sample)).toEqual(ebook);
   expect(request).toHaveBeenCalledTimes(2);
   expect(Object.values(await browser.storage.local.get(null))).toEqual([
-    expect.objectContaining({ timestamp: before + 1000, titleId: "123" }),
+    expect.objectContaining({ timestamp: before + 1000, match: ebook }),
   ]);
 });
 
@@ -258,7 +260,7 @@ it("waits for storage initialization before saving a match", async () => {
   });
   vi.resetModules();
   const { saveMatch, cachedMatch } = await import("../src/cache");
-  const saving = saveMatch(sample, "123");
+  const saving = saveMatch(sample, ebook);
   stored.resolve({
     'lookup:["one","an author","EBOOK"]': {
       version: 1,
@@ -267,5 +269,42 @@ it("waits for storage initialization before saving a match", async () => {
     },
   });
   await saving;
-  expect(await cachedMatch(sample)).toBe("123");
+  expect(await cachedMatch(sample)).toEqual(ebook);
+});
+
+it("invalidates old positive and negative entries and rejects malformed links", async () => {
+  const request = vi.fn(emptySearch);
+  const lookup = await startBackground(request);
+  const { lookupKey } = await import("../src/book");
+  const timestamp = Date.now();
+  await browser.storage.local.set({
+    'lookup:["one","an author","EBOOK"]': {
+      version: 1,
+      timestamp,
+      titleId: null,
+    },
+    ["lookup:" + lookupKey(sample)]: { version: 1, timestamp, titleId: null },
+    ["lookup:" + lookupKey({ ...sample, title: "Two" })]: {
+      version: 1,
+      timestamp,
+      titleId: "123",
+    },
+    ["lookup:" + lookupKey({ ...sample, title: "Three" })]: {
+      version: 2,
+      timestamp,
+      match: { titleId: "123", formats: ["MUSIC"] },
+    },
+  });
+  vi.resetModules();
+  await import("../src/background");
+  for (const title of ["One", "Two", "Three"]) {
+    expect(await lookup({ cacheOnly: { ...sample, title } })).toEqual({
+      match: undefined,
+    });
+  }
+  expect(await lookup(sample)).toBeNull();
+  expect(request).toHaveBeenCalledOnce();
+  expect(Object.keys(await browser.storage.local.get(null))).not.toContain(
+    'lookup:["one","an author","EBOOK"]',
+  );
 });

@@ -69,12 +69,15 @@ function expectStatus(status: string, accessibleLabel: string) {
 }
 
 it("tracks navigation, ignores stale responses and retries only on demand", async () => {
-  const first = Promise.withResolvers<string>();
+  const first = Promise.withResolvers<object>();
   sendMessage
     .mockReturnValueOnce(first.promise)
     .mockRejectedValueOnce(new Error("Offline"))
-    .mockResolvedValueOnce("19769978")
-    .mockResolvedValueOnce("12345")
+    .mockResolvedValueOnce({
+      titleId: "19769978",
+      formats: ["EBOOK", "AUDIOBOOK"],
+    })
+    .mockResolvedValueOnce({ titleId: "12345", formats: ["AUDIOBOOK"] })
     .mockResolvedValueOnce(null);
   await import("../src/content");
   const row = () => document.querySelector(".hoopla-lookup");
@@ -87,7 +90,7 @@ it("tracks navigation, ignores stale responses and retries only on demand", asyn
   await vi.advanceTimersByTimeAsync(200);
   expect(sendMessage).toHaveBeenCalledTimes(1);
   display(true);
-  first.resolve("123");
+  first.resolve({ titleId: "123", formats: ["EBOOK"] });
   await vi.advanceTimersByTimeAsync(200);
   expectStatus("failed", "Hoopla lookup failed. Click to retry");
   expect(row()?.previousElementSibling?.textContent).toBe("Place Hold");
@@ -96,6 +99,9 @@ it("tracks navigation, ignores stale responses and retries only on demand", asyn
   await vi.advanceTimersByTimeAsync(200);
   expect(row()?.querySelector("a")?.href).toBe(
     "https://www.hoopladigital.com/title/19769978",
+  );
+  expect(row()?.querySelector("a")?.title).toBe(
+    "Available on Hoopla (ebook and audiobook)",
   );
   expect(row()?.querySelector("a")?.target).toBe("_blank");
   expect(row()?.querySelector("a")?.rel).toBe("noopener noreferrer");
@@ -112,7 +118,7 @@ it("tracks navigation, ignores stale responses and retries only on demand", asyn
   });
   expect(row()?.previousElementSibling?.textContent).toBe("Notify Me");
   expect(row()?.nextElementSibling?.textContent).toBe("Read Sample");
-  expectStatus("available", "Available on Hoopla");
+  expectStatus("available", "Available on Hoopla (audiobook)");
   expect(document.querySelectorAll(".hoopla-lookup")).toHaveLength(1);
   display();
   await vi.advanceTimersByTimeAsync(200);
@@ -120,7 +126,7 @@ it("tracks navigation, ignores stale responses and retries only on demand", asyn
   expect(row()?.querySelector("button")?.disabled).toBe(false);
   sendMessage
     .mockRejectedValueOnce(new Error("Offline"))
-    .mockResolvedValueOnce("456");
+    .mockResolvedValueOnce({ titleId: "456", formats: ["EBOOK"] });
   row()?.querySelector("button")?.click();
   expect(sendMessage).toHaveBeenLastCalledWith({ retry: readDetail()?.book });
   expect(row()?.querySelector("button")?.disabled).toBe(true);

@@ -1,7 +1,7 @@
 import { readDetail, sameBook } from "./libby";
 import { updateListings, applyDetailMatch } from "./listings";
 import { createRow, showMatch, showStatus } from "./row";
-import type { Book } from "./book";
+import type { Book, MatchLink } from "./book";
 
 let current: { book: Book; row: HTMLElement } | undefined;
 
@@ -26,22 +26,20 @@ function updateDetail() {
 
 async function lookup(book: Book, row: HTMLElement, recheck = false) {
   showStatus(row, "checking");
-  let titleId: string | null | undefined;
+  let match: MatchLink | null | undefined;
   try {
-    titleId = await browser.runtime.sendMessage(
-      recheck ? { retry: book } : book,
-    );
+    match = await browser.runtime.sendMessage(recheck ? { retry: book } : book);
   } catch {
-    titleId = undefined;
+    match = undefined;
   }
   // Navigation may have started while the observer is still debouncing.
   updateDetail();
   if (current?.row !== row) return;
-  if (titleId === undefined)
+  if (match === undefined)
     showStatus(row, "failed", () => lookup(book, row, recheck));
   else {
-    applyDetailMatch(book, titleId);
-    if (titleId) showMatch(row, titleId);
+    applyDetailMatch(book, match);
+    if (match) showMatch(row, match);
     else showStatus(row, "missing", () => lookup(book, row, true));
   }
 }

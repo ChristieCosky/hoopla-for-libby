@@ -2,7 +2,7 @@
 
 This Firefox Manifest V3 extension checks Hoopla for ebooks and audiobooks on [Libby](https://libbyapp.com/). List indicators appear to the left of the library icon. Click a gray H to check availability or a blue H to open a match. On details, the extension adds a Hoopla row below Borrow, Place Hold or Notify Me. Click the row to open a blue H match in a new tab or retry a gray H with a cross or exclamation point. The row is disabled while the spinner is visible.
 
-The extension checks saved tag lists and details automatically. Search, popular and curated lists only send titles when you click an indicator. It compares author and format locally. It uses anonymous requests and needs no Hoopla account or configuration.
+The extension checks saved tag lists and details automatically. Search, popular and curated lists only send titles when you click an indicator. It compares titles and authors locally and shows available formats in the tooltip. It uses anonymous requests and needs no Hoopla account or configuration.
 
 ## Install and run
 
@@ -74,16 +74,22 @@ Combine `--title "revised"` for a normalized substring search with `--missed` fo
 Each run updates three files after every lookup in a timestamped directory under `diagnostics/reports/`.
 
 - `summary.md` counts matches, misses, errors, changes from previous results and failure classifications. Rates use verified positives with completed searches. False positives use completed negative controls.
-- `results.csv` records each outcome, selected link, returned hit count, failure details and elapsed milliseconds including retries.
+- `results.csv` records each outcome, selected link, available formats, qualifying match count, returned hit count, failure details and elapsed milliseconds including retries.
 - `diagnostics.jsonl` includes the request, attempts, page counts, normalized fields, candidates, exclusions and matching decisions. Error descriptions omit raw exception text and response bodies.
 
-The search covers page one. A miss leaves catalog presence uncertain. Pagination indicates unseen hits. Ambiguous IDs and conflicting evidence remain undetermined. The current search requests all titles and has no local availability filter, so availability rejection cannot be inferred.
+The search covers page one. A miss leaves catalog presence uncertain. Pagination indicates unseen hits. The current search requests all titles and has no local availability filter, so availability rejection cannot be inferred.
 
 Both local directories are ignored by Git. Package only `dist/` for the extension. For source submissions use the extension sources, manifest, build scripts and dependency files, excluding diagnostics and tests.
 
-### Future matching requirements
+### Offline replay
 
-Availability should be independent of Libby format. Either an ebook or audiobook should qualify. Retain both matches when available and prefer the ebook link. ISBN differences should allow cross-format and cross-edition matches. Exclude summaries, study guides and companion books when matching the original work.
+Replay a previous capture without network access. Replace the example path with your capture.
+
+```sh
+npm run replay -- diagnostics/reports/<run-directory>/diagnostics.jsonl
+```
+
+Replay uses the original books and first-page candidates, writes a separate report and compares against the captured outcomes. The CSV retains the earlier plugin result and adds the captured result. Replay durations measure local matching. Captured API failures remain errors.
 
 ## Integration
 
@@ -114,14 +120,14 @@ The [GraphQL client](src/hoopla.ts) posts the captured `FilterSearch` operation 
 }
 ```
 
-The response contains `data.search.found`, `hits`, `aggregations` and `algorithm`. Each book hit supplies `title`, `primaryArtist.name`, `kind.name` and `titleId`. The background script shares concurrent searches by title and stores up to 2,000 matches and misses in Firefox local storage. Lists and details share results keyed by normalized title, author and format. Entries expire after seven days or at the next local calendar month, whichever comes first. Errors allow a fresh request.
+The response contains `data.search.found`, `hits`, `aggregations` and `algorithm`. Each book hit supplies `title`, `primaryArtist.name`, `kind.name` and `titleId`. The background script shares concurrent searches by title and stores up to 2,000 matches and misses in Firefox local storage. Lists and details share results keyed by normalized title, main title and individual author credits across both Libby formats. Cache version 2 invalidates earlier hits and misses. Entries expire after seven days or at the next local calendar month, whichever comes first. Errors allow a fresh request.
 
-The matcher requires the same format and normalized author. It prefers an exact normalized title and allows a subtitle on one side. Multiple distinct IDs at the best match level yield Not Found. The verified `https://www.hoopladigital.com/title/{titleId}` route redirects to the appropriate format page.
+The matcher requires a matching title and at least one matching full author credit. It recognizes comma-separated coauthors, simple Last, First names and supported credentials. It retains distinct ebook and audiobook IDs, prefers ebooks, then exact titles within each format, then lexical title ID order for equivalent editions. It allows a subtitle on one side except for derivative works such as study guides. The verified `https://www.hoopladigital.com/title/{titleId}` route redirects to the appropriate format page.
 
 ## Known limitations
 
 - Available means a catalog match. Library eligibility, borrowing limits and copy availability depend on the patron's library.
-- The search covers the first 48 hits. Different author credits, ambiguous editions or titles outside that page can yield Not Found.
+- The search covers the first 48 hits. Different author credits, edition qualifiers or titles outside that page can yield Not Found.
 - Detection depends on English action labels and the observed Libby layout.
 - On narrow lists, the two status controls leave less space for title and author text. Libby's plank button padding adds a small gap between the cards.
 

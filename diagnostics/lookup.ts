@@ -4,12 +4,7 @@ import {
   normalizeAuthor,
   normalizeTitle,
 } from "../src/book.ts";
-import {
-  HooplaHttpError,
-  hooplaTitleUrl,
-  searchPage,
-  searchRequest,
-} from "../src/hoopla.ts";
+import { HooplaHttpError, searchPage, searchRequest } from "../src/hoopla.ts";
 import type { BenchmarkBook } from "./benchmark.ts";
 
 const maxRetries = 2;
@@ -74,42 +69,28 @@ function classify(
 ) {
   if (!returned) return "No search results returned";
   const matchingTitles = decisions.filter((candidate) => candidate.titleMatch);
-  if (
-    matchingTitles.some(
-      (candidate) => candidate.formatMatches && candidate.authorMatches,
-    )
-  )
-    return "Undetermined";
   if (found > returned) return "Pagination limitation";
   if (!matchingTitles.length) {
-    if (
-      decisions.some(
-        (candidate) => candidate.authorMatches && candidate.formatMatches,
-      )
-    )
+    if (decisions.some((candidate) => candidate.authorMatches))
       return "Title matching rejection";
     return "Search results returned but no matching title";
   }
-  if (
-    matchingTitles.every(
-      (candidate) => candidate.authorMatches && !candidate.formatMatches,
-    )
-  )
-    return "Format rejection";
-  if (
-    matchingTitles.every(
-      (candidate) => candidate.formatMatches && !candidate.authorMatches,
-    )
-  )
+  if (matchingTitles.every((candidate) => !candidate.authorMatches))
     return "Author matching rejection";
   return "Undetermined";
 }
 
-export async function diagnose(book: BenchmarkBook) {
-  const started = performance.now();
-  const request = searchRequest(book.title);
-  const { page, attempts, error } = await requestPage(request);
-  const { selected, decisions } = evaluateMatches(book, page?.titles ?? []);
+export function assessLookup(
+  book: BenchmarkBook,
+  { page, attempts, error }: Awaited<ReturnType<typeof requestPage>>,
+  capturedResult: string | null = null,
+  request = searchRequest(book.title),
+) {
+  const { authors, match, decisions } = evaluateMatches(
+    book,
+    page?.titles ?? [],
+  );
+  const selected = match?.preferred ?? null;
   const failure = selected
     ? null
     : page
@@ -130,16 +111,28 @@ export async function diagnose(book: BenchmarkBook) {
     normalizedTitle: normalizeTitle(book.title),
     normalizedAuthor: normalizeAuthor(book.author),
     request,
+    capturedResult,
+    authors,
+    match,
     attempts,
     found: page?.found ?? null,
     returned: page?.returned ?? null,
     candidates: decisions,
     excluded: page?.excluded ?? [],
     selected,
-    url: selected ? hooplaTitleUrl(selected.titleId) : null,
+    url: match?.url ?? null,
     result: error ? "error" : selected ? "available" : "not found",
     failure,
     details,
+  };
+}
+
+export async function diagnose(book: BenchmarkBook) {
+  const started = performance.now();
+  const request = searchRequest(book.title);
+  const search = await requestPage(request);
+  return {
+    ...assessLookup(book, search, null, request),
     durationMs: Math.round(performance.now() - started),
   };
 }

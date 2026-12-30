@@ -55,7 +55,7 @@ const observed = new Set<Element>();
 let intersect: IntersectionObserverCallback;
 const ports: ReturnType<typeof createPort>[] = [];
 function createPort() {
-  let receive!: (message: { titleId: string | null }) => void;
+  let receive!: (message: { match: object | null }) => void;
   let disconnect!: () => void;
   const port = {
     postMessage: vi.fn(),
@@ -70,7 +70,10 @@ function createPort() {
         disconnect = listener;
       },
     },
-    respond: (titleId: string | null) => receive({ titleId }),
+    respond: (titleId: string | null) =>
+      receive({
+        match: titleId ? { titleId, formats: ["EBOOK", "AUDIOBOOK"] } : null,
+      }),
     fail: () => disconnect(),
   };
   return port;
@@ -124,7 +127,7 @@ beforeEach(async () => {
     runtime: {
       connect,
       sendMessage: vi.fn(async (message) =>
-        "cacheOnly" in message ? {} : "321",
+        "cacheOnly" in message ? {} : { titleId: "321", formats: ["EBOOK"] },
       ),
     },
   });
@@ -154,12 +157,12 @@ it("loads near the viewport, shares results and preserves the original buttons",
   expect(ports).toHaveLength(0);
   enter(tile, plank);
   expect(ports).toHaveLength(1);
-  expect(observed.has(distant)).toBe(true);
+  expect(observed.has(distant)).toBe(false);
   expect(tile.querySelector("a.hoopla-indicator")).toBeNull();
   ports[0].respond("456");
   enter(tile);
   expect(ports).toHaveLength(1);
-  for (const element of [tile, plank]) {
+  for (const element of [tile, plank, distant]) {
     const link = element.querySelector<HTMLAnchorElement>(".hoopla-indicator")!;
     expect(link.nextElementSibling).toBe(
       element.querySelector(
@@ -180,9 +183,11 @@ it("loads near the viewport, shares results and preserves the original buttons",
     expect(activate).toHaveBeenCalledOnce();
     expect(link.href).toBe("https://www.hoopladigital.com/title/456");
     expect(link.target).toBe("_blank");
-    expect(link.title).toBe("Available on Hoopla — The Witch");
+    expect(link.title).toBe(
+      "Available on Hoopla (ebook and audiobook) — The Witch",
+    );
     expect(link.getAttribute("aria-label")).toBe(
-      "Available on Hoopla — The Witch",
+      "Available on Hoopla (ebook and audiobook) — The Witch",
     );
     expectIcon(link, "available");
     expect(element.querySelectorAll(".hoopla-indicator")).toHaveLength(1);
@@ -190,7 +195,7 @@ it("loads near the viewport, shares results and preserves the original buttons",
   expect(button.outerHTML).toBe(original);
   expect(tile.querySelector("button")).toBe(button);
   enter(distant);
-  expect(ports).toHaveLength(2);
+  expect(ports).toHaveLength(1);
 });
 
 it("keeps a list match independent of the detail row when opening and closing details", async () => {
@@ -256,7 +261,7 @@ function indicator(element: Element) {
 it("distinguishes misses and failures and retries only on click", async () => {
   document.body.className = "screen-tags-tag";
   const miss = card();
-  const error = card("plank", "audiobook");
+  const error = card("plank", "audiobook", "Other");
   document.body.append(miss, error);
   await vi.advanceTimersByTimeAsync(80);
   enter(miss, error);
@@ -285,7 +290,7 @@ it("distinguishes misses and failures and retries only on click", async () => {
 
 it("cleans up removed cards and rejects stale results after reuse", async () => {
   const tile = card();
-  const removed = card("plank", "audiobook");
+  const removed = card("plank", "audiobook", "Other");
   const distant = card("plank");
   document.body.className = "screen-tags-tag";
   document.body.append(tile, removed, distant);
@@ -372,10 +377,12 @@ it.each(["screen-search", "screen-library-list", "unknown"])(
 
 it("shows cached matches and misses without starting a search", async () => {
   vi.mocked(browser.runtime.sendMessage)
-    .mockResolvedValueOnce({ titleId: "123" })
-    .mockResolvedValueOnce({ titleId: null });
+    .mockResolvedValueOnce({
+      match: { titleId: "123", formats: ["AUDIOBOOK"] },
+    })
+    .mockResolvedValueOnce({ match: null });
   const match = card();
-  const miss = card("plank", "audiobook");
+  const miss = card("plank", "audiobook", "Other");
   document.body.append(match, miss);
   await vi.advanceTimersByTimeAsync(80);
   expect(
@@ -411,7 +418,7 @@ it.each([
 ])(
   "uses a pending cached $status result after an early click",
   async ({ titleId, status }) => {
-    const pending = Promise.withResolvers<{ titleId: string | null }>();
+    const pending = Promise.withResolvers<{ match: object | null }>();
     vi.mocked(browser.runtime.sendMessage).mockReturnValueOnce(pending.promise);
     document.body.className = "screen-tags-tag";
     const tile = card();
@@ -420,7 +427,9 @@ it.each([
     expect(observed.has(tile)).toBe(false);
     indicator(tile).click();
     expect(ports).toHaveLength(0);
-    pending.resolve({ titleId });
+    pending.resolve({
+      match: titleId ? { titleId, formats: ["EBOOK"] } : null,
+    });
     await vi.advanceTimersByTimeAsync(0);
     expect(indicator(tile).dataset.status).toBe(status);
     expect(ports).toHaveLength(0);

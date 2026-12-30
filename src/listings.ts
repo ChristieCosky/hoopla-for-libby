@@ -1,4 +1,4 @@
-import { LIST_LOOKUP, lookupKey, type Book } from "./book";
+import { LIST_LOOKUP, lookupKey, type Book, type MatchLink } from "./book";
 import {
   isTagListing,
   readPlank,
@@ -39,7 +39,10 @@ function showIndicator(listing: Listing) {
   if (
     indicator?.dataset.status !== lookup.result.status ||
     (lookup.result.status === "available" &&
-      !indicator?.getAttribute("href")?.endsWith("/" + lookup.result.titleId))
+      (!indicator
+        ?.getAttribute("href")
+        ?.endsWith("/" + lookup.result.match.titleId) ||
+        indicator.dataset.formats !== lookup.result.match.formats.join(",")))
   ) {
     const control = createIndicator(lookup.result, listing.book.title, () => {
       void checkListing(listing);
@@ -62,13 +65,13 @@ function setResult(lookup: Lookup, result: Availability) {
   for (const listing of lookup.subscribers) refreshListing(listing);
 }
 
-function matchResult(titleId: string | null): Availability {
-  return titleId ? { status: "available", titleId } : { status: "missing" };
+function matchResult(match: MatchLink | null): Availability {
+  return match ? { status: "available", match } : { status: "missing" };
 }
 
-export function applyDetailMatch(book: Book, titleId: string | null) {
+export function applyDetailMatch(book: Book, match: MatchLink | null) {
   const lookup = lookups.get(lookupKey(book));
-  if (lookup && !lookup.port) setResult(lookup, matchResult(titleId));
+  if (lookup && !lookup.port) setResult(lookup, matchResult(match));
 }
 
 async function readCache(book: Book, lookup: Lookup) {
@@ -79,9 +82,9 @@ async function readCache(book: Book, lookup: Lookup) {
   if (lookup.result.status !== "unchecked") return;
   setResult(
     lookup,
-    response?.titleId === undefined
+    response?.match === undefined
       ? { status: "unchecked" }
-      : matchResult(response.titleId),
+      : matchResult(response.match),
   );
 }
 
@@ -111,10 +114,10 @@ function requestMatch(listing: Listing) {
     if (lookup.port !== port) return;
     lookup.port = undefined;
     port.disconnect();
-    const { titleId } = message as { titleId?: string | null };
+    const { match } = message as { match?: MatchLink | null };
     setResult(
       lookup,
-      titleId === undefined ? { status: "failed" } : matchResult(titleId),
+      match === undefined ? { status: "failed" } : matchResult(match),
     );
   });
   port.postMessage({ book, retry: status !== "unchecked" });

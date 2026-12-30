@@ -1,6 +1,6 @@
-import { lookupKey, type Book } from "./book";
+import { lookupKey, type Book, type MatchLink } from "./book";
 
-const VERSION = 1;
+const VERSION = 2;
 const MAX_ENTRIES = 2000;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const PREFIX = "lookup:";
@@ -8,7 +8,21 @@ const PREFIX = "lookup:";
 interface Entry {
   version: number;
   timestamp: number;
-  titleId: string | null;
+  match: MatchLink | null;
+}
+
+function validMatch(match: MatchLink | null) {
+  if (match === null) return true;
+  if (typeof match?.titleId !== "string" || !/^\d+$/.test(match.titleId))
+    return false;
+  const { formats } = match;
+  return (
+    Array.isArray(formats) &&
+    formats.length > 0 &&
+    formats.length <= 2 &&
+    formats.every((format) => format === "EBOOK" || format === "AUDIOBOOK") &&
+    new Set(formats).size === formats.length
+  );
 }
 
 function valid(entry: Entry, now: number) {
@@ -17,8 +31,7 @@ function valid(entry: Entry, now: number) {
   const today = new Date(now);
   return (
     entry?.version === VERSION &&
-    (entry.titleId === null ||
-      (typeof entry.titleId === "string" && /^\d+$/.test(entry.titleId))) &&
+    validMatch(entry.match) &&
     entry.timestamp <= now &&
     now - entry.timestamp < MAX_AGE_MS &&
     created.getFullYear() === today.getFullYear() &&
@@ -31,25 +44,31 @@ const entries = new Map<string, Entry>();
 const ready = browser.storage.local
   .get(null)
   .then((stored) => {
-    const records = Object.entries(stored)
-      .filter(([key]) => key.startsWith(PREFIX))
-      .sort(([, a], [, b]) => a.timestamp - b.timestamp);
-    for (const [key, entry] of records) entries.set(key, entry);
+    const records = Object.entries(stored).filter(([key]) =>
+      key.startsWith(PREFIX),
+    );
+    const obsolete = records.filter(([, entry]) => entry?.version !== VERSION);
+    records.sort(([, a], [, b]) => a?.timestamp - b?.timestamp);
+    for (const [key, entry] of records) {
+      if (entry?.version === VERSION) entries.set(key, entry);
+    }
+    if (obsolete.length)
+      return browser.storage.local.remove(obsolete.map(([key]) => key));
   })
   .catch(() => {});
 
 export async function cachedMatch(book: Book) {
   await ready;
   const entry = entries.get(PREFIX + lookupKey(book));
-  if (entry && valid(entry, Date.now())) return entry.titleId;
+  if (entry && valid(entry, Date.now())) return entry.match;
 }
 
 // Serialize storage changes so overlapping searches cannot undo an eviction.
 let writes = ready;
-export async function saveMatch(book: Book, titleId: string | null) {
+export async function saveMatch(book: Book, match: MatchLink | null) {
   await ready;
   const key = PREFIX + lookupKey(book);
-  const entry = { version: VERSION, timestamp: Date.now(), titleId };
+  const entry = { version: VERSION, timestamp: Date.now(), match };
   entries.delete(key);
   entries.set(key, entry);
   const expired: string[] = [];
