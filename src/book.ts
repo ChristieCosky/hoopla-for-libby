@@ -19,8 +19,86 @@ export function normalizeTitle(text: string) {
     .trim();
 }
 
-function mainTitle(title: string) {
-  return normalizeTitle(title.split(/:|[—–]|\s-\s/)[0]);
+// Only publication phrases at the end of a title can be removed.
+const editionQualifier =
+  /(?:[\s,:;–—-]+|(?=[(\[]))([(\[]?)((?:updated|revised(?:[\s-]+(?:and|&)[\s-]+updated)?|expanded|second|third|2nd|3rd)[\s-]+edition|with[\s-]+a[\s-]+new[\s-]+(?:preface|foreword|introduction))([)\]]?)[.!?,;:\s]*$/i;
+const closingBracket: Record<string, string> = { "(": ")", "[": "]", "": "" };
+
+function parseTitle(title: string) {
+  const normalizedTitle = normalizeTitle(title);
+  const editionQualifiers: string[] = [];
+  let text = title.normalize("NFKC").trim();
+  for (
+    let suffix = editionQualifier.exec(text);
+    suffix;
+    suffix = editionQualifier.exec(text)
+  ) {
+    const [, opening, phrase, closing] = suffix;
+    if (closingBracket[opening] !== closing) break;
+    const prefix = text.slice(0, suffix.index).trim();
+    if (!normalizeTitle(prefix)) break;
+    editionQualifiers.unshift(normalizeTitle(phrase));
+    text = prefix;
+  }
+  const editionTitle = normalizeTitle(text);
+  const parenthetical = /\(([^()]+)\)[.!?,;\s]*$/.exec(text);
+  const prefix = parenthetical && text.slice(0, parenthetical.index);
+  const parentheticalExtension =
+    parenthetical && prefix && normalizeTitle(prefix)
+      ? normalizeTitle(parenthetical[1])
+      : null;
+  const base = parentheticalExtension && prefix ? prefix : text;
+  const mainTitle = normalizeTitle(base.split(/:|[—–]|\s-\s/)[0]);
+  return {
+    normalizedTitle,
+    editionTitle,
+    mainTitle,
+    editionQualifiers,
+    parentheticalExtension,
+  };
+}
+
+type ParsedTitle = ReturnType<typeof parseTitle>;
+const titleRank = { exact: 0, edition: 1, subtitle: 2 } as const;
+type TitleMatch = keyof typeof titleRank;
+
+// Descriptive phrases such as "An Analysis of Human Behavior" are ordinary subtitles.
+function isDerivative(extension: string) {
+  return (
+    /\b(?:study guide|key takeaways|companion (?:book|guide|volume)|workbook for)\b/.test(
+      extension,
+    ) ||
+    /^(?:(?:a|an|the) )?(?:(?:official|unofficial|complete|illustrated|practical) )?(?:summary|summaries|workbook|companion|book summary|chapter summaries|analysis and summary|summary and analysis)\b/.test(
+      extension,
+    ) ||
+    /\b(?:summary|workbook|companion)$/.test(extension)
+  );
+}
+
+function titleConfidence(
+  first: ParsedTitle,
+  second: ParsedTitle,
+): TitleMatch | null {
+  if (!first.normalizedTitle || !second.normalizedTitle) return null;
+  if (first.normalizedTitle === second.normalizedTitle) return "exact";
+  if (first.editionTitle === second.editionTitle) return "edition";
+  // A relaxed match needs one complete main title, even after removing editions.
+  const longer =
+    first.editionTitle === second.mainTitle
+      ? second
+      : second.editionTitle === first.mainTitle
+        ? first
+        : null;
+  if (!longer) return null;
+  const extension = longer.editionTitle.slice(longer.mainTitle.length).trim();
+  if (
+    isDerivative(extension) ||
+    /^(?:vol(?:ume)?|book|part|series|season|no|number)\s+\w/.test(extension) ||
+    /^(?:v|vol|book|part)\s*\d+\b/.test(extension) ||
+    /^(?:\d+|[ivxlcdm]+)$/.test(extension)
+  )
+    return null;
+  return "subtitle";
 }
 
 const credential = /(?:^| )(?:m ?d|ph ?d|edd|psyd|dds|rn)$/;
@@ -67,24 +145,38 @@ function authorNames(credit: string) {
         authors.push(part);
       }
     }
-    // A lone pair of single names is conventionally surname, given name.
-    if (
-      authors.length === 2 &&
-      !/\s/.test(authors[0]) &&
-      /^\S+(?:\s+\p{L}\.?)?$/u.test(authors[1])
-    ) {
-      return [authors[1] + " " + authors[0]];
+    // A comma between two complete names separates coauthors. Invert only
+    // a single surname or a surname with a recognizable leading particle.
+    if (authors.length === 2) {
+      const [surname, given] = authors;
+      const surnameOnly =
+        /^(?:(?:van|von|de|del|da|di|la|le|der|den|du)\s+)*\S+$/i.test(surname);
+      if (surnameOnly && !isCredential(surname) && !isCredential(given)) {
+        const [name, ...credentials] = given.split(", ");
+        return [[name + " " + surname, ...credentials].join(", ")];
+      }
     }
     return authors;
   });
-  return names.map((name) => ({ name, normalized: normalizeAuthor(name) }));
+  const completeCredit = names.length === 1 && !/[,;&]|\band\b/i.test(credit);
+  return names.map((name) => ({
+    name,
+    normalized: normalizeAuthor(name),
+    completeCredit,
+  }));
 }
 
 export function lookupKey(book: Book) {
+  const title = parseTitle(book.title);
   return JSON.stringify([
-    normalizeTitle(book.title),
-    mainTitle(book.title),
-    authorNames(book.author).map((author) => author.normalized),
+    title.normalizedTitle,
+    title.editionTitle,
+    title.mainTitle,
+    title.parentheticalExtension,
+    authorNames(book.author).map(({ normalized, completeCredit }) => ({
+      normalized,
+      fragment: !normalized.includes(" ") && !completeCredit,
+    })),
   ]);
 }
 
@@ -103,43 +195,29 @@ function compareCredits(
   credit: string,
 ) {
   const credited = authorNames(credit);
-  const matchingAuthors = authors.filter(
-    (author) =>
-      author.normalized.includes(" ") &&
-      credited.some((candidate) =>
-        sameAuthor(author.normalized, candidate.normalized),
-      ),
-  );
+  const matchingAuthors = authors.filter(({ normalized, completeCredit }) => {
+    if (!normalized) return false;
+    if (!normalized.includes(" ")) {
+      return (
+        completeCredit &&
+        credited[0]?.completeCredit &&
+        normalized === credited[0].normalized
+      );
+    }
+    return credited.some((candidate) =>
+      sameAuthor(normalized, candidate.normalized),
+    );
+  });
   return { credited, matchingAuthors };
-}
-
-function titleConfidence(title: string, main: string, hit: CatalogTitle) {
-  const normalized = normalizeTitle(hit.title);
-  if (title && normalized === title) return "exact";
-  // Only drop a subtitle when one side is the complete main title.
-  if (
-    !main ||
-    mainTitle(hit.title) !== main ||
-    (title !== main && normalized !== main)
-  )
-    return null;
-  const subtitle = title === main ? normalized : title;
-  if (
-    /\b(?:summary|summaries|study guide|companion|workbook|analysis|review|key takeaways)\b/.test(
-      subtitle.slice(main.length),
-    )
-  )
-    return null;
-  return "subtitle";
 }
 
 function assessCandidates(book: Book, hits: CatalogTitle[]) {
   const authors = authorNames(book.author);
-  const title = normalizeTitle(book.title);
-  const main = mainTitle(book.title);
+  const title = parseTitle(book.title);
   const candidates = hits.map((hit) => {
     const { credited, matchingAuthors } = compareCredits(authors, hit.author);
-    const titleMatch = titleConfidence(title, main, hit);
+    const candidateTitle = parseTitle(hit.title);
+    const titleMatch = titleConfidence(title, candidateTitle);
     const reasons: string[] = [];
     if (hit.format !== "EBOOK" && hit.format !== "AUDIOBOOK")
       reasons.push("unsupported format");
@@ -151,19 +229,21 @@ function assessCandidates(book: Book, hits: CatalogTitle[]) {
       matchingAuthors,
       authorMatches: matchingAuthors.length > 0,
       titleMatch,
-      normalizedTitle: normalizeTitle(hit.title),
+      ...candidateTitle,
       normalizedAuthor: normalizeAuthor(hit.author),
       reasons,
     };
   });
-  return { authors, candidates };
+  return { authors, title, candidates };
 }
 
 type Candidate = ReturnType<typeof assessCandidates>["candidates"][number];
+type QualifyingCandidate = Candidate & { titleMatch: TitleMatch };
 
-function compareMatches(a: Candidate, b: Candidate) {
+function compareMatches(a: QualifyingCandidate, b: QualifyingCandidate) {
   if (a.hit.format !== b.hit.format) return a.hit.format === "EBOOK" ? -1 : 1;
-  if (a.titleMatch !== b.titleMatch) return a.titleMatch === "exact" ? -1 : 1;
+  if (a.titleMatch !== b.titleMatch)
+    return titleRank[a.titleMatch] - titleRank[b.titleMatch];
   // IDs are opaque strings. Use their lexical order solely for reproducibility.
   if (a.hit.titleId !== b.hit.titleId)
     return a.hit.titleId < b.hit.titleId ? -1 : 1;
@@ -175,10 +255,13 @@ function compareMatches(a: Candidate, b: Candidate) {
 
 function selectPreferred(candidates: Candidate[]): BookMatch | null {
   const qualifying = candidates
-    .filter((candidate) => !candidate.reasons.length)
+    .filter(
+      (candidate): candidate is QualifyingCandidate =>
+        !candidate.reasons.length && candidate.titleMatch !== null,
+    )
     .sort(compareMatches);
   if (!qualifying.length) return null;
-  const unique = new Map<string, Candidate>();
+  const unique = new Map<string, QualifyingCandidate>();
   for (const candidate of qualifying) {
     if (!unique.has(candidate.hit.titleId))
       unique.set(candidate.hit.titleId, candidate);
@@ -187,7 +270,7 @@ function selectPreferred(candidates: Candidate[]): BookMatch | null {
   const matches = ranked.map((candidate) => candidate.hit);
   const preferred = matches[0];
   const formats = [...new Set(matches.map((hit) => hit.format))];
-  const preference = [preferred.format, ranked[0].titleMatch + " title"];
+  const preference = [preferred.format, ranked[0].titleMatch + " title match"];
   if (formats.length === 2) preference.push("ebook preferred");
   if (
     ranked[1]?.hit.format === preferred.format &&
@@ -205,8 +288,13 @@ function selectPreferred(candidates: Candidate[]): BookMatch | null {
 }
 
 export function evaluateMatches(book: Book, hits: CatalogTitle[]) {
-  const { authors, candidates } = assessCandidates(book, hits);
-  return { authors, decisions: candidates, match: selectPreferred(candidates) };
+  const { authors, title, candidates } = assessCandidates(book, hits);
+  return {
+    authors,
+    title,
+    decisions: candidates,
+    match: selectPreferred(candidates),
+  };
 }
 
 export function matchBook(book: Book, hits: CatalogTitle[]) {

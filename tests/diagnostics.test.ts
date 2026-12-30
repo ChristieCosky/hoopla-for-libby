@@ -201,7 +201,11 @@ it("replays captured candidates without network or changes to the source", async
     vi.stubGlobal("fetch", fetchMock);
     const source = join(root, "input.jsonl");
     const capture = JSON.stringify({
-      book: { ...book, author: "John Smith, Jane Doe" },
+      book: {
+        ...book,
+        title: "Story, Updated Edition, With a New Preface",
+        author: "John Smith, Jane Doe",
+      },
       result: "not found",
       found: 2,
       returned: 2,
@@ -211,7 +215,7 @@ it("replays captured candidates without network or changes to the source", async
           hit: {
             titleId: "42",
             author: "Jane Doe",
-            title: "Story",
+            title: "Story (A Novel)",
             format: "AUDIOBOOK",
           },
         },
@@ -234,7 +238,19 @@ it("replays captured candidates without network or changes to the source", async
     expect(read("summary.md")).toContain("Remaining false negatives — 0");
     expect(JSON.parse(read("diagnostics.jsonl"))).toMatchObject({
       authors: [{ normalized: "john smith" }, { normalized: "jane doe" }],
-      candidates: [{ matchingAuthors: [{ name: "Jane Doe" }] }, {}],
+      normalizedTitle: "story updated edition with a new preface",
+      mainTitle: "story",
+      editionQualifiers: ["updated edition", "with a new preface"],
+      candidates: [
+        {
+          matchingAuthors: [{ name: "Jane Doe" }],
+          mainTitle: "story",
+          parentheticalExtension: "a novel",
+          titleMatch: "subtitle",
+        },
+        { titleMatch: "edition" },
+      ],
+      match: { preference: expect.stringContaining("edition") },
       failure: null,
       selected: { titleId: "43" },
     });

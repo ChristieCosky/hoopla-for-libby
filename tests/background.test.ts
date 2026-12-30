@@ -283,14 +283,14 @@ it("invalidates old positive and negative entries and rejects malformed links", 
       timestamp,
       titleId: null,
     },
-    ["lookup:" + lookupKey(sample)]: { version: 1, timestamp, titleId: null },
+    ["lookup:" + lookupKey(sample)]: { version: 2, timestamp, match: null },
     ["lookup:" + lookupKey({ ...sample, title: "Two" })]: {
-      version: 1,
+      version: 2,
       timestamp,
-      titleId: "123",
+      match: ebook,
     },
     ["lookup:" + lookupKey({ ...sample, title: "Three" })]: {
-      version: 2,
+      version: 3,
       timestamp,
       match: { titleId: "123", formats: ["MUSIC"] },
     },
@@ -307,4 +307,23 @@ it("invalidates old positive and negative entries and rejects malformed links", 
   expect(Object.keys(await browser.storage.local.get(null))).not.toContain(
     'lookup:["one","an author","EBOOK"]',
   );
+});
+
+it("shares a cached miss across formats only for the same complete title", async () => {
+  const request = vi.fn(emptySearch);
+  const lookup = await startBackground(request);
+  await lookup(sample);
+  expect(
+    await lookup({ cacheOnly: { ...sample, format: "AUDIOBOOK" } }),
+  ).toEqual({ match: null });
+  for (const title of [
+    "One (A Novel)",
+    "One, Updated Edition",
+    "One: A Study",
+  ]) {
+    expect(await lookup({ cacheOnly: { ...sample, title } })).toEqual({
+      match: undefined,
+    });
+  }
+  expect(request).toHaveBeenCalledOnce();
 });

@@ -120,14 +120,16 @@ The [GraphQL client](src/hoopla.ts) posts the captured `FilterSearch` operation 
 }
 ```
 
-The response contains `data.search.found`, `hits`, `aggregations` and `algorithm`. Each book hit supplies `title`, `primaryArtist.name`, `kind.name` and `titleId`. The background script shares concurrent searches by title and stores up to 2,000 matches and misses in Firefox local storage. Lists and details share results keyed by normalized title, main title and individual author credits across both Libby formats. Cache version 2 invalidates earlier hits and misses. Entries expire after seven days or at the next local calendar month, whichever comes first. Errors allow a fresh request.
+The response contains `data.search.found`, `hits`, `aggregations` and `algorithm`. Each book hit supplies `title`, `primaryArtist.name`, `kind.name` and `titleId`. The background script shares concurrent searches by title and stores up to 2,000 matches and misses in Firefox local storage. Lists and details share results across both Libby formats using the full normalized title, title structure and individual author credits. Cache version 3 invalidates earlier hits and misses. Entries expire after seven days or at the next local calendar month, whichever comes first. Errors allow a fresh request.
 
-The matcher requires a matching title and at least one matching full author credit. It recognizes comma-separated coauthors, simple Last, First names and supported credentials. It retains distinct ebook and audiobook IDs, prefers ebooks, then exact titles within each format, then lexical title ID order for equivalent editions. It allows a subtitle on one side except for derivative works such as study guides. The verified `https://www.hoopladigital.com/title/{titleId}` route redirects to the appropriate format page.
+The matcher compares individual author names, including inverted names with multiple given names or surname particles. A single name must be the complete credit on both sides. Commas between full names separate coauthors. Semicolons, ampersands and “and” also separate credits.
+
+The matcher retains distinct ebook and audiobook IDs and prefers ebooks. Within each format it ranks exact normalized titles first, then titles differing only by recognized trailing edition or publication qualifiers, then one-sided subtitles or trailing parenthetical extensions. Equivalent editions use lexical title ID order. Embedded parentheses, conflicting extensions and volume identifiers retain their meaning. Recognizable derivative descriptions such as “A Study Guide” block subtitle relaxation. The verified `https://www.hoopladigital.com/title/{titleId}` route redirects to the appropriate format page.
 
 ## Known limitations
 
 - Available means a catalog match. Library eligibility, borrowing limits and copy availability depend on the patron's library.
-- The search covers the first 48 hits. Different author credits, edition qualifiers or titles outside that page can yield Not Found.
+- The search covers the first 48 hits. Ambiguous author credits, unrecognized edition qualifiers or titles outside that page can yield Not Found.
 - Detection depends on English action labels and the observed Libby layout.
 - On narrow lists, the two status controls leave less space for title and author text. Libby's plank button padding adds a small gap between the cards.
 

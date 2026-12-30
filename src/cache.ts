@@ -1,6 +1,6 @@
 import { lookupKey, type Book, type MatchLink } from "./book";
 
-const VERSION = 2;
+const VERSION = 3;
 const MAX_ENTRIES = 2000;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const PREFIX = "lookup:";

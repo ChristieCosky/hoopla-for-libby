@@ -1,9 +1,5 @@
 import { setTimeout as wait } from "node:timers/promises";
-import {
-  evaluateMatches,
-  normalizeAuthor,
-  normalizeTitle,
-} from "../src/book.ts";
+import { evaluateMatches, normalizeAuthor } from "../src/book.ts";
 import { HooplaHttpError, searchPage, searchRequest } from "../src/hoopla.ts";
 import type { BenchmarkBook } from "./benchmark.ts";
 
@@ -86,7 +82,7 @@ export function assessLookup(
   capturedResult: string | null = null,
   request = searchRequest(book.title),
 ) {
-  const { authors, match, decisions } = evaluateMatches(
+  const { authors, title, match, decisions } = evaluateMatches(
     book,
     page?.titles ?? [],
   );
@@ -108,7 +104,7 @@ export function assessLookup(
   }
   return {
     book,
-    normalizedTitle: normalizeTitle(book.title),
+    ...title,
     normalizedAuthor: normalizeAuthor(book.author),
     request,
     capturedResult,
