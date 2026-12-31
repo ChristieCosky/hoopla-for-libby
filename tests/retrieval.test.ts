@@ -9,7 +9,7 @@ import { writeExperiment } from "../diagnostics/experiment-report";
 import { readBenchmark } from "../diagnostics/benchmark";
 import { replayRecord } from "../diagnostics/replay";
 import { queryVariants, retrieveBook } from "../src/retrieval";
-import { searchHoopla } from "../src/hoopla";
+import { searchFirstPage } from "../src/hoopla";
 
 vi.mock("node:timers/promises", () => ({ setTimeout: vi.fn() }));
 const [book] = readBenchmark(
@@ -37,7 +37,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
-const fallback = () => "Story Jane Doe";
+const miss = { titles: [], found: 0, returned: 0 };
+const found = { titles: [hit], found: 1, returned: 1 };
 
 it("builds queries from the parsed main title and primary author", () => {
   expect(queryVariants(book)).toEqual({
@@ -56,25 +57,43 @@ it("builds queries from the parsed main title and primary author", () => {
 });
 
 it("uses the initial hit even when the other format is absent", async () => {
-  const search = vi.fn(async () => [hit]);
-  expect(await retrieveBook(book, search, fallback)).toMatchObject({
+  const search = vi.fn(async () => found);
+  expect(await retrieveBook(book, search)).toMatchObject({
     formats: ["AUDIOBOOK"],
   });
-  expect(search).toHaveBeenCalledExactlyOnceWith(book.title);
+  expect(search).toHaveBeenCalledExactlyOnceWith(book.title, "initial");
+});
+
+it("stops on an initial ebook even if additional hits exist", async () => {
+  fetchMock.mockResolvedValueOnce(
+    page([{ ...raw, kind: { name: "EBOOK" } }], 200),
+  );
+  expect(await retrieveBook(book, searchFirstPage)).toMatchObject({
+    formats: ["EBOOK"],
+  });
+  expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it("bounds production to one distinct fallback and matches against the original book", async () => {
-  const search = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([hit]);
-  expect(await retrieveBook(book, search, fallback)).toMatchObject({
+  const search = vi
+    .fn()
+    .mockResolvedValueOnce(miss)
+    .mockResolvedValueOnce(found);
+  expect(await retrieveBook(book, search)).toMatchObject({
     titleId: "123",
   });
-  expect(search.mock.calls).toEqual([[book.title], ["Story Jane Doe"]]);
-  search.mockReset().mockResolvedValue([]);
-  expect(await retrieveBook(book, search, fallback)).toBeNull();
+  expect(search.mock.calls).toEqual([
+    [book.title, "initial"],
+    ["story Jane Doe", "fallback"],
+  ]);
+  search.mockReset().mockResolvedValue(miss);
+  expect(await retrieveBook(book, search)).toBeNull();
   expect(search).toHaveBeenCalledTimes(2);
-  for (const alternative of ["", "STORY — A NOVEL"]) {
+  for (const alternative of ["", "   "]) {
     search.mockClear();
-    expect(await retrieveBook(book, search, () => alternative)).toBeNull();
+    expect(
+      await retrieveBook({ ...book, author: alternative }, search),
+    ).toBeNull();
     expect(search).toHaveBeenCalledOnce();
   }
 });
@@ -82,9 +101,9 @@ it("bounds production to one distinct fallback and matches against the original 
 it("does not convert cancellation into a definitive negative", async () => {
   const search = vi
     .fn()
-    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce(miss)
     .mockResolvedValueOnce(undefined);
-  expect(await retrieveBook(book, search, fallback)).toBeUndefined();
+  expect(await retrieveBook(book, search)).toBeUndefined();
 });
 
 it.each([
@@ -93,7 +112,7 @@ it.each([
   () => new Response(null, { status: 503 }),
 ])("skips production fallback after a failed response", async (response) => {
   fetchMock.mockResolvedValueOnce(response());
-  await expect(retrieveBook(book, searchHoopla, fallback)).rejects.toThrow();
+  await expect(retrieveBook(book, searchFirstPage)).rejects.toThrow();
   expect(fetchMock).toHaveBeenCalledOnce();
 });
 
@@ -205,9 +224,7 @@ it("does not issue a second production request after a transport error or timeou
     new DOMException("Timeout", "TimeoutError"),
   ]) {
     fetchMock.mockClear().mockRejectedValueOnce(error);
-    await expect(retrieveBook(book, searchHoopla, fallback)).rejects.toBe(
-      error,
-    );
+    await expect(retrieveBook(book, searchFirstPage)).rejects.toBe(error);
     expect(fetchMock).toHaveBeenCalledOnce();
   }
 });
@@ -259,4 +276,53 @@ it("reports a captured first page and two additional pages without repeating the
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+it.each(["Story: A Novel", "Story (A Novel)", "Story, Updated Edition"])(
+  "uses the main title and primary author for %s",
+  async (title) => {
+    fetchMock
+      .mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce(page([raw]));
+    expect(
+      await retrieveBook({ ...book, title }, searchFirstPage),
+    ).toMatchObject({ titleId: "123" });
+    expect(
+      fetchMock.mock.calls.map(
+        ([, options]) => JSON.parse(String(options?.body)).variables.criteria,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        q: title,
+        pagination: { page: 1, pageSize: 48 },
+      }),
+      expect.objectContaining({
+        q: "story Jane Doe",
+        pagination: { page: 1, pageSize: 48 },
+      }),
+    ]);
+  },
+);
+
+it("requires additional hits for a simple title and skips equivalent queries", async () => {
+  const search = vi.fn().mockResolvedValue(miss);
+  await retrieveBook({ ...book, title: "Story" }, search);
+  expect(search).toHaveBeenCalledOnce();
+  search.mockClear().mockResolvedValue({ ...miss, found: 50, returned: 48 });
+  await retrieveBook({ ...book, title: "Story" }, search);
+  expect(search).toHaveBeenCalledTimes(2);
+  search.mockClear();
+  await retrieveBook(
+    { ...book, title: "Story: Jane Doe", author: "Jane Doe" },
+    search,
+  );
+  expect(search).toHaveBeenCalledOnce();
+});
+
+it("propagates a fallback error without a third request", async () => {
+  fetchMock
+    .mockResolvedValueOnce(page([]))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await expect(retrieveBook(book, searchFirstPage)).rejects.toThrow("503");
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });

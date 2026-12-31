@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { assessLookup, type Diagnostic } from "./lookup.ts";
 import { createReport } from "./report.ts";
+import { fallbackDecision } from "../src/retrieval.ts";
 
-export function replayRecord(line: string, index: number): Diagnostic {
-  const capture: Diagnostic = JSON.parse(line);
+function replayPage(capture: Diagnostic, index: number) {
   const { book, candidates, result, found, returned, excluded } = capture;
   if (
     !book?.title ||
@@ -27,7 +27,6 @@ export function replayRecord(line: string, index: number): Diagnostic {
   ) {
     throw new Error(`Invalid hit counts in record ${index + 1}`);
   }
-  const started = performance.now();
   const search =
     found !== null && returned !== null && result !== "error"
       ? {
@@ -36,8 +35,46 @@ export function replayRecord(line: string, index: number): Diagnostic {
           error: null,
         }
       : { page: null, attempts: [], error: "Captured API or network error" };
+  return assessLookup(book, search, result, capture.request);
+}
+
+export function replayRecord(line: string, index: number): Diagnostic {
+  const capture: Diagnostic = JSON.parse(line);
+  const started = performance.now();
+  const first = replayPage(capture.initial ?? capture, index);
+  let result = first;
+  let fallbackReason = first.match ? "initial match" : "initial request failed";
+  let retrievalEvidence: string | undefined;
+  if (
+    first.result === "not found" &&
+    first.found !== null &&
+    first.returned !== null
+  ) {
+    const decision = fallbackDecision(first.book, {
+      titles: first.candidates.map((candidate) => candidate.hit),
+      found: first.found,
+      returned: first.returned,
+    });
+    fallbackReason = decision.reason;
+    if (decision.query) {
+      if (
+        capture.initial &&
+        capture.request.variables.criteria.q === decision.query
+      ) {
+        result = replayPage(capture, index);
+      } else {
+        retrievalEvidence =
+          "Fallback response unavailable. Retrieval improvement cannot be evaluated offline.";
+      }
+    }
+  }
   return {
-    ...assessLookup(book, search, result, capture.request),
+    ...result,
+    initial: result === first ? undefined : { ...first, durationMs: 0 },
+    capturedResult: capture.result,
+    fallbackReason,
+    retrievalEvidence,
+    requestCount: 0,
     durationMs: Math.round(performance.now() - started),
   };
 }

@@ -15,19 +15,24 @@ const detailLabels = {
   failed: "Hoopla lookup failed. Click to retry",
 };
 
+const rateLimitLabel =
+  "Hoopla is temporarily rate limiting requests. Try again later.";
+
 export function showStatus(
   row: HTMLElement,
   status: "checking" | "missing" | "failed",
   retry?: () => void,
+  rateLimited = false,
 ) {
   const button = document.createElement("button");
   button.type = "button";
   button.disabled = status === "checking";
   if (retry) {
     button.onclick = retry;
-    button.title = detailLabels[status];
+    button.title = rateLimited ? rateLimitLabel : detailLabels[status];
   }
   showAction(row, button, status);
+  if (rateLimited) button.setAttribute("aria-label", rateLimitLabel);
 }
 
 export function showMatch(row: HTMLElement, match: MatchLink) {
@@ -57,7 +62,8 @@ const tooltips = {
 };
 
 export type Availability =
-  { status: keyof typeof tooltips } | { status: "available"; match: MatchLink };
+  | { status: keyof typeof tooltips; rateLimited?: boolean }
+  | { status: "available"; match: MatchLink };
 
 export function createIndicator(
   result: Availability,
@@ -78,7 +84,9 @@ export function createIndicator(
   control.title =
     result.status === "available"
       ? `${control.title} — ${title}`
-      : tooltips[result.status];
+      : result.rateLimited
+        ? rateLimitLabel
+        : tooltips[result.status];
   control.setAttribute(
     "aria-label",
     available ? control.title : `${control.title} — ${title}`,

@@ -7,8 +7,10 @@ import {
   type CatalogTitle,
 } from "./book.ts";
 
-export function queryVariants(book: Book) {
-  const main = parseTitle(book.title).mainTitle;
+export function queryVariants(
+  book: Book,
+  main = parseTitle(book.title).mainTitle,
+) {
   const author = authorNames(book.author)[0]?.name;
   return {
     original: book.title,
@@ -18,22 +20,53 @@ export function queryVariants(book: Book) {
   };
 }
 
-type ScheduledSearch = (title: string) => Promise<CatalogTitle[] | undefined>;
+export interface SearchResults {
+  titles: CatalogTitle[];
+  found: number;
+  returned: number;
+}
 
-// The caller owns scheduling and cancellation. An abandoned search returns
-// undefined, so an unfinished lookup cannot become a cached miss.
+export function fallbackDecision(book: Book, initial: SearchResults) {
+  const title = parseTitle(book.title);
+  const reason = title.editionQualifiers.length
+    ? "edition qualifier"
+    : title.parentheticalExtension
+      ? "parenthetical extension"
+      : title.mainTitle && title.mainTitle !== title.editionTitle
+        ? "subtitle"
+        : initial.found > initial.returned
+          ? "additional results"
+          : null;
+  if (!reason) return { reason: "simple title with complete results" };
+  const query = queryVariants(book, title.mainTitle)["main-author"];
+  const key = normalizeTitle(query);
+  if (!key || key === normalizeTitle(book.title))
+    return { reason: "no distinct query" };
+  return { reason, query };
+}
+
+type ScheduledSearch = (
+  title: string,
+  stage: "initial" | "fallback",
+) => Promise<SearchResults | undefined>;
+
+// Undefined means the consumer disconnected. Only a completed search can
+// produce a cacheable null, and transport errors propagate to the caller.
 export async function retrieveBook(
   book: Book,
   search: ScheduledSearch,
-  fallback?: (book: Book) => string,
+  onDecision?: (reason: string) => void,
 ) {
-  const hits = await search(book.title);
-  if (!hits) return undefined;
-  const match = matchBook(book, hits);
-  if (match || !fallback) return match;
-  const alternative = fallback(book);
-  const key = normalizeTitle(alternative);
-  if (!key || key === normalizeTitle(book.title)) return null;
-  const retry = await search(alternative);
-  return retry ? matchBook(book, retry) : undefined;
+  const initial = await search(book.title, "initial");
+  if (!initial) return undefined;
+  const match = matchBook(book, initial.titles);
+  if (match) {
+    onDecision?.("initial match");
+    return match;
+  }
+  const decision = fallbackDecision(book, initial);
+  onDecision?.(decision.reason);
+  if (!decision.query) return null;
+  const fallback = await search(decision.query, "fallback");
+  return fallback ? matchBook(book, fallback.titles) : undefined;
 }

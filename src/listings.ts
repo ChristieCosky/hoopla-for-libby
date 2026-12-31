@@ -114,10 +114,15 @@ function requestMatch(listing: Listing) {
     if (lookup.port !== port) return;
     lookup.port = undefined;
     port.disconnect();
-    const { match } = message as { match?: MatchLink | null };
+    const { match, rateLimited } = message as {
+      match?: MatchLink | null;
+      rateLimited?: boolean;
+    };
     setResult(
       lookup,
-      match === undefined ? { status: "failed" } : matchResult(match),
+      match === undefined
+        ? { status: "failed", rateLimited }
+        : matchResult(match),
     );
   });
   port.postMessage({ book, retry: status !== "unchecked" });

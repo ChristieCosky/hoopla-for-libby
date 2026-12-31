@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { parse } from "csv-parse/sync";
 import { readBenchmark } from "../diagnostics/benchmark";
-import { replayCapture } from "../diagnostics/replay";
+import { replayCapture, replayRecord } from "../diagnostics/replay";
 import { diagnose } from "../diagnostics/lookup";
 import { createReport } from "../diagnostics/report";
 import { matchBook } from "../src/book";
@@ -197,6 +197,71 @@ it("persists each lookup and separates controls, verified misses and errors", as
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+it("reports the production fallback and replays both responses without network", async () => {
+  const query = { ...book, title: "Story: A Novel" };
+  respond([]);
+  respond([hit]);
+  const record = await diagnose(query, { production: true });
+  expect(record).toMatchObject({
+    requestCount: 2,
+    fallbackReason: "subtitle",
+    initial: { result: "not found" },
+    result: "available",
+    selected: { titleId: "42" },
+  });
+  expect(record.request.variables.criteria.q).toBe("story Jane Doe");
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const replay = replayRecord(JSON.stringify(record), 0);
+  expect(replay).toMatchObject({
+    requestCount: 0,
+    result: "available",
+    initial: { result: "not found" },
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  const incomplete = replayRecord(JSON.stringify(record.initial), 0);
+  expect(incomplete.retrievalEvidence).toContain("cannot be evaluated offline");
+  const root = mkdtempSync(join(tmpdir(), "production-"));
+  try {
+    const report = createReport(root);
+    report.append(record);
+    const summary = readFileSync(join(report.directory, "summary.md"), "utf8");
+    expect(summary).toContain("Live requests — 2");
+    expect(summary).toContain("Successful fallbacks — 1");
+    expect(summary).toContain("Requests resulting in not found — 1");
+    expect(
+      parse(readFileSync(join(report.directory, "results.csv")), {
+        columns: true,
+      }),
+    ).toMatchObject([
+      {
+        "Initial result": "not found",
+        "Fallback result": "available",
+        "Live requests": "2",
+      },
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("stops the production benchmark on a fallback 429 without retrying", async () => {
+  respond([]);
+  fetchMock.mockResolvedValueOnce(
+    new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
+  );
+  const record = await diagnose(
+    { ...book, title: "Story: A Novel" },
+    { production: true },
+  );
+  expect(record).toMatchObject({
+    result: "error",
+    failure: "Rate limiting",
+    requestCount: 2,
+    attempts: [{ retryAfterMs: 120000 }],
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
 it("replays captured candidates without network or changes to the source", async () => {

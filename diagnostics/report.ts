@@ -21,6 +21,11 @@ function resultRow({
   failure,
   details,
   durationMs,
+  initial,
+  request,
+  requestCount,
+  fallbackReason,
+  retrievalEvidence,
 }: Diagnostic) {
   return csvRow([
     book.title,
@@ -39,13 +44,25 @@ function resultRow({
     failure,
     details,
     durationMs,
+    (initial?.request ?? request).variables.criteria.q,
+    initial?.result ?? result,
+    initial ? request.variables.criteria.q : null,
+    initial ? result : null,
+    fallbackReason,
+    requestCount,
+    retrievalEvidence,
   ]);
 }
 
 type SummaryRecord = Pick<
   Diagnostic,
   "book" | "result" | "selected" | "failure" | "capturedResult"
->;
+> & {
+  outcomes: string[];
+  fallback: boolean;
+  retrievalEvidence?: string;
+  cooldowns: number;
+};
 
 function successRate(records: SummaryRecord[]) {
   const successes = records.filter((row) => row.selected).length;
@@ -70,6 +87,23 @@ function summarize(records: SummaryRecord[]) {
     `- Previously successful, now missed — ${completed.filter((row) => row.book.previous === "y" && !row.selected).length}`,
     `- Previously missed, now successful — ${completed.filter((row) => row.book.previous === "n" && row.selected).length}`,
   ];
+  const outcomes = records.flatMap((row) => row.outcomes);
+  lines.push(
+    "",
+    "## Retrieval",
+    "",
+    `- Live requests — ${outcomes.length}`,
+    `- Successful fallbacks — ${records.filter((row) => row.fallback && row.selected).length}`,
+    `- Rate-limit events — ${records.reduce((total, row) => total + row.cooldowns, 0)}`,
+  );
+  for (const outcome of new Set(outcomes)) {
+    lines.push(
+      `- Requests resulting in ${outcome} — ${outcomes.filter((value) => value === outcome).length}`,
+    );
+  }
+  for (const row of records.filter((row) => row.retrievalEvidence)) {
+    lines.push(`- ${row.book.title} — ${row.retrievalEvidence}`);
+  }
   if (records.some((row) => row.capturedResult)) {
     const gained = completed.filter(
       (row) => row.capturedResult === "not found" && row.selected,
@@ -157,6 +191,13 @@ export function createReport(root: string) {
       "Failure classification",
       "Failure details",
       "Duration (ms)",
+      "Initial query",
+      "Initial result",
+      "Fallback query",
+      "Fallback result",
+      "Fallback reason",
+      "Live requests",
+      "Retrieval evidence",
     ]),
   );
   writeFileSync(jsonl, "");
@@ -166,7 +207,27 @@ export function createReport(root: string) {
       appendFileSync(jsonl, JSON.stringify(record) + "\n");
       appendFileSync(csv, resultRow(record));
       const { book, result, selected, failure, capturedResult } = record;
-      records.push({ book, result, selected, failure, capturedResult });
+      const pages = record.initial ? [record.initial, record] : [record];
+      const outcomes = pages.flatMap((page) =>
+        page.attempts.map((attempt) =>
+          attempt.error
+            ? attempt.error === "Hoopla HTTP 429"
+              ? "rate limiting"
+              : "error"
+            : page.result,
+        ),
+      );
+      records.push({
+        book,
+        result,
+        selected,
+        failure,
+        capturedResult,
+        outcomes,
+        fallback: !!record.initial,
+        retrievalEvidence: record.retrievalEvidence,
+        cooldowns: outcomes.filter((value) => value === "rate limiting").length,
+      });
       writeFileSync(join(directory, "summary.md"), summarize(records));
     },
   };

@@ -27,8 +27,12 @@ function updateDetail() {
 async function lookup(book: Book, row: HTMLElement, recheck = false) {
   showStatus(row, "checking");
   let match: MatchLink | null | undefined;
+  let rateLimited = false;
   try {
-    match = await browser.runtime.sendMessage(recheck ? { retry: book } : book);
+    const result: MatchLink | null | { rateLimited: true } =
+      await browser.runtime.sendMessage(recheck ? { retry: book } : book);
+    if (result && "rateLimited" in result) rateLimited = true;
+    else match = result;
   } catch {
     match = undefined;
   }
@@ -36,7 +40,7 @@ async function lookup(book: Book, row: HTMLElement, recheck = false) {
   updateDetail();
   if (current?.row !== row) return;
   if (match === undefined)
-    showStatus(row, "failed", () => lookup(book, row, recheck));
+    showStatus(row, "failed", () => lookup(book, row, recheck), rateLimited);
   else {
     applyDetailMatch(book, match);
     if (match) showMatch(row, match);

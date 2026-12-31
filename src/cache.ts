@@ -1,6 +1,7 @@
 import { lookupKey, type Book, type MatchLink } from "./book";
 
-const VERSION = 3;
+const VERSION = 4;
+const PREVIOUS_VERSION = 3;
 const MAX_ENTRIES = 2000;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const PREFIX = "lookup:";
@@ -47,13 +48,26 @@ const ready = browser.storage.local
     const records = Object.entries(stored).filter(([key]) =>
       key.startsWith(PREFIX),
     );
-    const obsolete = records.filter(([, entry]) => entry?.version !== VERSION);
+    const obsolete: string[] = [];
+    const migrated: Record<string, Entry> = {};
+    const now = Date.now();
     records.sort(([, a], [, b]) => a?.timestamp - b?.timestamp);
     for (const [key, entry] of records) {
-      if (entry?.version === VERSION) entries.set(key, entry);
+      if (entry?.version === PREVIOUS_VERSION && entry.match) {
+        const upgraded = { ...entry, version: VERSION };
+        if (valid(upgraded, now)) {
+          migrated[key] = upgraded;
+          entries.set(key, upgraded);
+          continue;
+        }
+      }
+      if (valid(entry, now)) entries.set(key, entry);
+      else obsolete.push(key);
     }
-    if (obsolete.length)
-      return browser.storage.local.remove(obsolete.map(([key]) => key));
+    return Promise.all([
+      obsolete.length && browser.storage.local.remove(obsolete),
+      Object.keys(migrated).length && browser.storage.local.set(migrated),
+    ]);
   })
   .catch(() => {});
 

@@ -123,6 +123,29 @@ export async function searchPage(request: ReturnType<typeof searchRequest>) {
   return parseSearch(await response.json());
 }
 
+export function searchFirstPage(title: string) {
+  return searchPage(searchRequest(title));
+}
+
 export async function searchHoopla(title: string) {
-  return (await searchPage(searchRequest(title))).titles;
+  return (await searchFirstPage(title)).titles;
+}
+
+export function retryAfterMs(header: string | null, now = Date.now()) {
+  const value = header?.trim();
+  if (!value) return undefined;
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  // Date.parse also accepts numeric fragments and local dates.
+  const httpDate =
+    /^(?:[a-z]{3}, \d{2} [a-z]{3} \d{4}|[a-z]{6,9}, \d{2}-[a-z]{3}-\d{2}) \d{2}:\d{2}:\d{2} GMT$/i;
+  const asctime = /^[a-z]{3} [a-z]{3} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}$/i;
+  if (!httpDate.test(value) && !asctime.test(value)) return undefined;
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, date - now) : undefined;
+}
+
+const DEFAULT_COOLDOWN_MS = 60_000;
+
+export function cooldownMs(header: string | null, now = Date.now()) {
+  return retryAfterMs(header, now) ?? DEFAULT_COOLDOWN_MS;
 }

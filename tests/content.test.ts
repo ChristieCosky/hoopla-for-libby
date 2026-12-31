@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { readDetail } from "../src/libby";
 
 const sendMessage = vi.fn();
+const NativeObserver = MutationObserver;
+let observer: MutationObserver;
 function display(audio = false, notify = false) {
   const primary = notify
     ? '<button class="halo" role="button" type="button"><span role="text">Notify Me</span></button>'
@@ -18,12 +20,22 @@ function display(audio = false, notify = false) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      constructor(callback: MutationCallback) {
+        observer = new NativeObserver(callback);
+        return observer;
+      }
+    },
+  );
   vi.useFakeTimers();
   vi.stubGlobal("browser", { runtime: { sendMessage } });
   vi.stubGlobal("IntersectionObserver", class {});
   display();
 });
 afterEach(() => {
+  observer?.disconnect();
   document.body.replaceChildren();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -68,7 +80,27 @@ function expectStatus(status: string, accessibleLabel: string) {
   if (status !== "checking") expect(action.tabIndex).toBe(0);
 }
 
+it("shows a retryable rate-limit message on details", async () => {
+  vi.resetModules();
+  sendMessage
+    .mockResolvedValueOnce({ rateLimited: true })
+    .mockResolvedValueOnce(null);
+  await import("../src/content");
+  await vi.advanceTimersByTimeAsync(0);
+  const button = document.querySelector<HTMLButtonElement>(
+    ".hoopla-lookup button",
+  )!;
+  expect(button.title).toContain("temporarily rate limiting");
+  expect(button.disabled).toBe(false);
+  expect(sendMessage).toHaveBeenCalledOnce();
+  button.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sendMessage).toHaveBeenCalledTimes(2);
+  document.body.replaceChildren();
+});
+
 it("tracks navigation, ignores stale responses and retries only on demand", async () => {
+  vi.resetModules();
   const first = Promise.withResolvers<object>();
   sendMessage
     .mockReturnValueOnce(first.promise)

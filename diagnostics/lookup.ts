@@ -1,17 +1,18 @@
 import { setTimeout as wait } from "node:timers/promises";
 import { evaluateMatches, normalizeAuthor } from "../src/book.ts";
-import { HooplaHttpError, searchPage, searchRequest } from "../src/hoopla.ts";
+import {
+  HooplaHttpError,
+  searchPage,
+  searchRequest,
+  retryAfterMs,
+  cooldownMs,
+} from "../src/hoopla.ts";
+import { retrieveBook } from "../src/retrieval.ts";
 import type { BenchmarkBook } from "./benchmark.ts";
 
 const maxRetries = 2;
+export const benchmarkDelayMs = 2000;
 const maxBackoffMs = 30000;
-
-function retryAfterMs(header: string | null) {
-  if (!header) return undefined;
-  if (/^\d+$/.test(header)) return Number(header) * 1000;
-  const date = Date.parse(header);
-  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
-}
 
 function describeError(error: unknown) {
   if (error instanceof HooplaHttpError) return error.message;
@@ -24,13 +25,17 @@ function describeError(error: unknown) {
 
 export async function requestPage(
   request: ReturnType<typeof searchRequest>,
-  limits = { attempts: maxRetries + 1, minimumDelayMs: 0 },
+  limits: { attempts: number; minimumDelayMs: number; production?: boolean } = {
+    attempts: maxRetries + 1,
+    minimumDelayMs: 0,
+  },
 ) {
   const attempts: {
     durationMs: number;
     error?: string;
     retryDelayMs?: number;
     retryAfterMs?: number;
+    cooldownMs?: number;
     stopReason?: string;
   }[] = [];
   for (;;) {
@@ -49,6 +54,11 @@ export async function requestPage(
         return { page: null, attempts, error: attempt.error };
       const event = attempts[attempts.length - 1];
       event.retryAfterMs = retryAfterMs(error.retryAfter);
+      if (limits.production) {
+        event.cooldownMs = cooldownMs(error.retryAfter);
+        event.stopReason = "Rate limiting";
+        return { page: null, attempts, error: attempt.error };
+      }
       const delayMs = Math.max(
         limits.minimumDelayMs,
         1000 * 2 ** (attempts.length - 1),
@@ -143,13 +153,54 @@ export function assessLookup(
   };
 }
 
-export async function diagnose(book: BenchmarkBook) {
+type PageRecord = ReturnType<typeof assessLookup> & { durationMs: number };
+export type Diagnostic = PageRecord & {
+  initial?: PageRecord;
+  fallbackReason?: string;
+  requestCount?: number;
+  retrievalEvidence?: string;
+};
+
+export async function diagnose(
+  book: BenchmarkBook,
+  options: { production?: boolean; delayMs?: number } = {},
+): Promise<Diagnostic> {
   const started = performance.now();
-  const request = searchRequest(book.title);
-  const search = await requestPage(request);
+  const delayMs = options.delayMs ?? benchmarkDelayMs;
+  const pages: PageRecord[] = [];
+  let fallbackReason = "initial request failed";
+  async function search(title: string) {
+    if (pages.length) await wait(delayMs);
+    const request = searchRequest(title);
+    const pageStart = performance.now();
+    const response = await requestPage(request, {
+      attempts: options.production ? 1 : maxRetries + 1,
+      production: options.production,
+      minimumDelayMs: options.delayMs ?? 0,
+    });
+    pages.push({
+      ...assessLookup(book, response, null, request),
+      durationMs: Math.round(performance.now() - pageStart),
+    });
+    return response.page ?? undefined;
+  }
+  if (options.production) {
+    await retrieveBook(book, search, (reason) => {
+      fallbackReason = reason;
+    });
+  } else {
+    await search(book.title);
+    fallbackReason = "baseline mode";
+  }
+  const final = pages[pages.length - 1];
   return {
-    ...assessLookup(book, search, null, request),
+    ...final,
+    initial: pages.length === 2 ? pages[0] : undefined,
+    fallbackReason,
+    requestCount: pages.reduce(
+      (count, page) => count + page.attempts.length,
+      0,
+    ),
     durationMs: Math.round(performance.now() - started),
   };
 }
-export type Diagnostic = Awaited<ReturnType<typeof diagnose>>;

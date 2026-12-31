@@ -57,7 +57,7 @@ The private reference captures in `test-data/` are ignored by Git and unnecessar
 After `npm ci`, put the CSV in `diagnostics/input/`. This command sends live anonymous requests to Hoopla from Node.js, bypassing the Firefox cache.
 
 ```sh
-npm run diagnose -- diagnostics/input/libbytag-hoopla---titles.csv
+npm run diagnose -- diagnostics/input/libbytag-hoopla---titles.csv --production
 ```
 
 Use this header and quote fields containing commas, quotes or line breaks. Double embedded quotes.
@@ -69,13 +69,13 @@ Libby,title,author,isbn,Plugin Found?,Hoopla
 
 Use `ebook`, `audio` or `audiobook` with optional parentheses. The Hoopla column records one verified format. Use `none` for a verified negative control or leave it blank for unknown availability. Previous results are `y`, `n` or blank. Valid ISBN-10 and ISBN-13 values are recorded for reference. Invalid and scientific-notation values become null.
 
-Combine `--title "revised"` for a normalized substring search with `--missed` for previous `n` rows. Requests run sequentially with a one-second pause between books. Set `--delay-ms 500` to change it. HTTP 429 allows two retries after 1 and 2 seconds, extended by Retry-After up to 30 seconds. A longer requested wait ends the lookup with an error.
+Use `--production` for the bounded extension strategy. Omit it for the single-query baseline. Combine `--title "revised"` with `--missed` to narrow the input. Requests run sequentially with a default two-second delay between network calls, including fallbacks. Use `--delay-ms 3000` to change the delay. Production mode allows two requests per book and stops on a 429. Baseline mode allows two retries per query, counting each attempt, and honors Retry-After. It stops after repeated throttling or a requested wait exceeding 30 seconds. Completed records remain on disk.
 
 Each run updates three files after every lookup in a timestamped directory under `diagnostics/reports/`.
 
 - `summary.md` counts matches, misses, errors, changes from previous results and failure classifications. Rates use verified positives with completed searches. False positives use completed negative controls.
 - `results.csv` records each outcome, selected link, available formats, qualifying match count, returned hit count, failure details and elapsed milliseconds including retries.
-- `diagnostics.jsonl` includes the request, attempts, page counts, normalized fields, candidates, exclusions and matching decisions. Error descriptions omit raw exception text and response bodies.
+- `diagnostics.jsonl` includes the request, attempts, page counts, normalized fields, candidates, exclusions and matching decisions. Production reports separate the initial and fallback searches, explain the decision, and count live requests, outcomes, successful fallbacks and rate limits. Error descriptions omit raw exception text and response bodies.
 
 The search covers page one. A miss leaves catalog presence uncertain. The additional-results flag indicates unseen hits without attributing a miss to pagination. The current search requests all titles and has no local availability filter, so availability rejection cannot be inferred.
 
@@ -94,7 +94,7 @@ The default order is `original`, `main-author`, `main`, `full-author`, then `pag
 
 Experiments wait at least two seconds between sequential requests. The five-request budget includes retries. Use `--budget 1` through `--budget 5` to lower it. HTTP 429 permits one retry within budget after the greater of two seconds and Retry-After. A second consecutive 429, a cooldown over 30 seconds, or another API error stops the experiment.
 
-The experiment report contains a summary, a CSV row per request and a JSONL record per query page with attempts, candidate decisions and the preferred match. Captured pages use request zero. Production fallback remains disabled. A future approved fallback would use the shared scheduler and cache only the final result. Activation should invalidate old misses while retaining compatible hits. A shared cooldown after HTTP 429 could pause queued requests without occupying a search slot.
+The experiment report contains a summary, a CSV row per request and a JSONL record per query page with attempts, candidate decisions and the preferred match. Captured pages use request zero.
 
 ### Offline replay
 
@@ -104,11 +104,11 @@ Replay a previous capture without network access. Replace the example path with 
 npm run replay -- diagnostics/reports/<run-directory>/diagnostics.jsonl
 ```
 
-Replay uses the original books and first-page candidates, writes a separate report and compares against the captured outcomes. The CSV retains the earlier plugin result and adds the captured result. Replay durations measure local matching. Captured API failures remain errors.
+Replay uses the original books and first-page candidates, writes a separate report and compares against the captured outcomes. The CSV retains the earlier plugin result and adds the captured result. Replay durations measure local matching. Captured API failures remain errors. Replay uses a recorded fallback when available and marks eligible misses with missing fallback data as unevaluable for retrieval improvement.
 
 ## Integration
 
-The content script discovers `.title-tile` and `.title-plank` components by DOM structure. It reads the title and complete author credit, checks the tile format class or cover, and checks local storage for each book. On saved tags, it observes uncached books within 300 pixels of the viewport. Repeated books share a lookup. Removing the last copy cancels queued work. The background runs up to three searches at once. The Hoopla card scales with Libby's library icon. The gray H shows a spinner during a lookup, a cross for a miss, and an exclamation point for an error. Click a miss or error to request a fresh result.
+The content script discovers `.title-tile` and `.title-plank` components by DOM structure. It reads the title and complete author credit, checks the tile format class or cover, and checks local storage for each book. On saved tags, it observes uncached books within 300 pixels of the viewport. Repeated books share a lookup. Removing the last copy cancels queued work. The background shares one scheduler across tabs, with up to three active requests and at least 500 ms between starts. The Hoopla card scales with Libby's library icon. The gray H shows a spinner during a lookup, a cross for a miss, and an exclamation point for an error. Click a miss or error to request a fresh result.
 
 The script also reads the visible `.screen-title-details` outside hidden views.
 
@@ -135,16 +135,20 @@ The [GraphQL client](src/hoopla.ts) posts the captured `FilterSearch` operation 
 }
 ```
 
-The response contains `data.search.found`, `hits`, `aggregations` and `algorithm`. Each book hit supplies `title`, `primaryArtist.name`, `kind.name` and `titleId`. The background script shares concurrent searches by title and stores up to 2,000 matches and misses in Firefox local storage. Lists and details share results across both Libby formats using the full normalized title, title structure and individual author credits. Cache version 3 invalidates earlier hits and misses. Entries expire after seven days or at the next local calendar month, whichever comes first. Errors allow a fresh request.
+The response contains `data.search.found`, `hits`, `aggregations` and `algorithm`. Each book hit supplies `title`, `primaryArtist.name`, `kind.name` and `titleId`. The background script shares concurrent searches by title and stores up to 2,000 matches and misses in Firefox local storage. Lists and details share results across both Libby formats using the full normalized title, title structure and individual author credits. Cache version 4 migrates compatible, unexpired version 3 hits with their timestamps and removes old misses. Only completed lookups are cached. Entries expire after seven days or at the next local calendar month, whichever comes first. Errors allow a fresh request.
+
+The first request uses the full title. A successful miss can trigger one more page-one query using the main title and primary credited author. This requires a recognized subtitle, trailing parenthetical extension, edition or publication qualifier, or more results than the first page returned. Equivalent queries, errors, cancellations and any qualifying hit end the lookup. Both requests share pacing and concurrency limits, including manual refreshes.
+
+HTTP 429 starts a shared cooldown. The extension follows Retry-After seconds or HTTP dates and uses 60 seconds for missing or invalid headers. These are local safeguards. The latest expiration is saved in extension storage for background restarts. Already-running requests may finish. Queued searches and new uncached requests receive the retryable error indicator, while cached results remain available. Manual retries during cooldown send no request. Expiration permits new searches without automatically retrying earlier ones.
 
 The matcher compares individual author names, including inverted names with multiple given names or surname particles. A single name must be the complete credit on both sides. Commas between full names separate coauthors. Semicolons, ampersands and “and” also separate credits.
 
-The matcher retains distinct ebook and audiobook IDs and prefers ebooks. Within each format it ranks exact normalized titles first, then titles differing only by recognized trailing edition or publication qualifiers, then one-sided subtitles or trailing parenthetical extensions. Equivalent editions use lexical title ID order. Embedded parentheses, conflicting extensions and volume identifiers retain their meaning. Recognizable derivative descriptions such as “A Study Guide” block subtitle relaxation. The verified `https://www.hoopladigital.com/title/{titleId}` route redirects to the appropriate format page.
+The matcher retains distinct ebook and audiobook IDs and prefers ebooks among the qualifying formats discovered by the bounded search. Within each format it ranks exact normalized titles first, then titles differing only by recognized trailing edition or publication qualifiers, then one-sided subtitles or trailing parenthetical extensions. Equivalent editions use lexical title ID order. Embedded parentheses, conflicting extensions and volume identifiers retain their meaning. Recognizable derivative descriptions such as “A Study Guide” block subtitle relaxation. The verified `https://www.hoopladigital.com/title/{titleId}` route redirects to the appropriate format page.
 
 ## Known limitations
 
 - Available means a catalog match. Library eligibility, borrowing limits and copy availability depend on the patron's library.
-- The search covers the first 48 hits. Ambiguous author credits, unrecognized edition qualifiers or titles outside that page can yield Not Found.
+- Each search covers the first 48 hits. A qualifying first-page match ends the lookup, so other formats may exist elsewhere. Ambiguous author credits, unrecognized edition qualifiers or titles outside that page can yield Not Found.
 - Detection depends on English action labels and the observed Libby layout.
 - On narrow lists, the two status controls leave less space for title and author text. Libby's plank button padding adds a small gap between the cards.
 

@@ -55,7 +55,9 @@ const observed = new Set<Element>();
 let intersect: IntersectionObserverCallback;
 const ports: ReturnType<typeof createPort>[] = [];
 function createPort() {
-  let receive!: (message: { match: object | null }) => void;
+  let receive!: (
+    message: { match: object | null } | { rateLimited: true },
+  ) => void;
   let disconnect!: () => void;
   const port = {
     postMessage: vi.fn(),
@@ -74,6 +76,7 @@ function createPort() {
       receive({
         match: titleId ? { titleId, formats: ["EBOOK", "AUDIOBOOK"] } : null,
       }),
+    limit: () => receive({ rateLimited: true }),
     fail: () => disconnect(),
   };
   return port;
@@ -257,6 +260,23 @@ function expectIcon(control: HTMLElement, status: string) {
 function indicator(element: Element) {
   return element.querySelector<HTMLButtonElement>(".hoopla-indicator")!;
 }
+
+it("uses the failed indicator and allows manual retry when rate limited", async () => {
+  const tile = card();
+  document.body.append(tile);
+  await vi.advanceTimersByTimeAsync(80);
+  indicator(tile).click();
+  ports[0].limit();
+  expect(indicator(tile).dataset.status).toBe("failed");
+  expect(indicator(tile).title).toContain("temporarily rate limiting");
+  expectIcon(indicator(tile), "failed");
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(ports).toHaveLength(1);
+  indicator(tile).click();
+  expect(ports[1].postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({ retry: true }),
+  );
+});
 
 it("distinguishes misses and failures and retries only on click", async () => {
   document.body.className = "screen-tags-tag";
