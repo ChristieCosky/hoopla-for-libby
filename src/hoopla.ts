@@ -87,10 +87,10 @@ function parseSearch(payload: unknown) {
   };
 }
 
-export function searchRequest(title: string) {
+export function searchRequest(title: string, page = 1) {
   const criteria = {
     availability: "ALL_TITLES",
-    pagination: { page: 1, pageSize: 48 },
+    pagination: { page, pageSize: 48 },
     q: title,
   };
   return { operationName: "FilterSearch", query, variables: { criteria } };

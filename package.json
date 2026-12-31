@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "experiment": "node --experimental-strip-types diagnostics/experiment-cli.ts",
     "replay": "node --experimental-strip-types diagnostics/replay.ts",
     "diagnose": "node --experimental-strip-types diagnostics/cli.ts",
     "build": "tsc --noEmit && node build.mjs",

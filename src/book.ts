@@ -24,7 +24,7 @@ const editionQualifier =
   /(?:[\s,:;–—-]+|(?=[(\[]))([(\[]?)((?:updated|revised(?:[\s-]+(?:and|&)[\s-]+updated)?|expanded|second|third|2nd|3rd)[\s-]+edition|with[\s-]+a[\s-]+new[\s-]+(?:preface|foreword|introduction))([)\]]?)[.!?,;:\s]*$/i;
 const closingBracket: Record<string, string> = { "(": ")", "[": "]", "": "" };
 
-function parseTitle(title: string) {
+export function parseTitle(title: string) {
   const normalizedTitle = normalizeTitle(title);
   const editionQualifiers: string[] = [];
   let text = title.normalize("NFKC").trim();
@@ -130,7 +130,7 @@ export function hooplaTitleUrl(titleId: string) {
   return `https://www.hoopladigital.com/title/${titleId}`;
 }
 
-function authorNames(credit: string) {
+export function authorNames(credit: string) {
   const names = credit.split(/\s*(?:;|&|\band\b)\s*/i).flatMap((group) => {
     const parts = group
       .split(",")

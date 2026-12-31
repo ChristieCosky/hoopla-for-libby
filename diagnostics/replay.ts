@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { assessLookup, type Diagnostic } from "./lookup.ts";
 import { createReport } from "./report.ts";
 
-function replayRecord(line: string, index: number): Diagnostic {
+export function replayRecord(line: string, index: number): Diagnostic {
   const capture: Diagnostic = JSON.parse(line);
   const { book, candidates, result, found, returned, excluded } = capture;
   if (
@@ -37,7 +37,7 @@ function replayRecord(line: string, index: number): Diagnostic {
         }
       : { page: null, attempts: [], error: "Captured API or network error" };
   return {
-    ...assessLookup(book, search, result),
+    ...assessLookup(book, search, result, capture.request),
     durationMs: Math.round(performance.now() - started),
   };
 }

@@ -2,8 +2,65 @@ import { afterEach, it, expect, vi } from "vitest";
 import type { Book } from "../src/book";
 
 afterEach(() => {
+  vi.doUnmock("../src/retrieval");
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("keeps the production fallback disabled on a miss with a usable alternative", async () => {
+  const request = vi.fn(emptySearch);
+  const lookup = await startBackground(request);
+  const book = { ...sample, title: "One: A Novel" };
+  expect(await lookup(book)).toBeNull();
+  expect(await lookup(book)).toBeNull();
+  expect(request).toHaveBeenCalledOnce();
+});
+
+it("shares a fallback between concurrent lookups and drops disconnected consumers", async () => {
+  // Exercise the future policy through the actual scheduler without enabling it.
+  vi.doMock("../src/retrieval", async () => {
+    const actual =
+      await vi.importActual<typeof import("../src/retrieval")>(
+        "../src/retrieval",
+      );
+    return {
+      ...actual,
+      retrieveBook: (
+        book: Book,
+        search: Parameters<typeof actual.retrieveBook>[1],
+      ) => actual.retrieveBook(book, search, () => "Alternative"),
+    };
+  });
+  const initial = Promise.withResolvers<Response>();
+  const request = vi
+    .fn()
+    .mockReturnValueOnce(initial.promise)
+    .mockImplementation(emptySearch);
+  const onConnect = vi.fn();
+  const lookup = await startBackground(request, onConnect);
+  const port = {
+    name: "hoopla-list",
+    onDisconnect: { addListener: vi.fn() },
+    onMessage: { addListener: vi.fn() },
+    postMessage: vi.fn(),
+  };
+  onConnect.mock.calls[0][0](port);
+  const list = port.onMessage.addListener.mock.calls[0][0];
+  const abandoned = list({ book: sample });
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  for (const [disconnect] of port.onDisconnect.addListener.mock.calls)
+    disconnect();
+  initial.resolve(await emptySearch());
+  await abandoned;
+  expect(request).toHaveBeenCalledOnce();
+  expect(await lookup({ cacheOnly: sample })).toEqual({ match: undefined });
+  const results = await Promise.all([
+    lookup(sample),
+    lookup({ ...sample, format: "AUDIOBOOK" }),
+  ]);
+  expect(results).toEqual([null, null]);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(await lookup({ cacheOnly: sample })).toEqual({ match: null });
 });
 
 async function startBackground(request: typeof fetch, onConnect = vi.fn()) {

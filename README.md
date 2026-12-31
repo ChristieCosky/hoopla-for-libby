@@ -77,9 +77,24 @@ Each run updates three files after every lookup in a timestamped directory under
 - `results.csv` records each outcome, selected link, available formats, qualifying match count, returned hit count, failure details and elapsed milliseconds including retries.
 - `diagnostics.jsonl` includes the request, attempts, page counts, normalized fields, candidates, exclusions and matching decisions. Error descriptions omit raw exception text and response bodies.
 
-The search covers page one. A miss leaves catalog presence uncertain. Pagination indicates unseen hits. The current search requests all titles and has no local availability filter, so availability rejection cannot be inferred.
+The search covers page one. A miss leaves catalog presence uncertain. The additional-results flag indicates unseen hits without attributing a miss to pagination. The current search requests all titles and has no local availability filter, so availability rejection cannot be inferred.
 
 Both local directories are ignored by Git. Package only `dist/` for the extension. For source submissions use the extension sources, manifest, build scripts and dependency files, excluding diagnostics and tests.
+
+### Targeted retrieval experiments
+
+Use a capture to reuse the original page or a CSV for a fresh search. The title filter must identify exactly one book. These commands send live requests for the selected book.
+
+```sh
+npm run experiment -- diagnostics/reports/2026-12-30T21-21-46.128Z-iD0vGK/diagnostics.jsonl --title "Seeking Wisdom" --compare
+npm run experiment -- diagnostics/input/libbytag-hoopla---titles.csv --title "Seeking Wisdom" --strategy main-author
+```
+
+The default order is `original`, `main-author`, `main`, `full-author`, then `pages`. Repeat `--strategy` to select a subset. Equivalent queries share one request. Pagination uses the original first page to determine whether pages two and three are needed. The default stops on the first match. Use `--compare` to continue within the budget.
+
+Experiments wait at least two seconds between sequential requests. The five-request budget includes retries. Use `--budget 1` through `--budget 5` to lower it. HTTP 429 permits one retry within budget after the greater of two seconds and Retry-After. A second consecutive 429, a cooldown over 30 seconds, or another API error stops the experiment.
+
+The experiment report contains a summary, a CSV row per request and a JSONL record per query page with attempts, candidate decisions and the preferred match. Captured pages use request zero. Production fallback remains disabled. A future approved fallback would use the shared scheduler and cache only the final result. Activation should invalidate old misses while retaining compatible hits. A shared cooldown after HTTP 429 could pause queued requests without occupying a search slot.
 
 ### Offline replay
 

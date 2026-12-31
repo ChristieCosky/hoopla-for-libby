@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Diagnostic } from "./lookup.ts";
 
-function csvRow(values: unknown[]) {
+export function csvRow(values: unknown[]) {
   return (
     values
       .map((value) => '"' + String(value ?? "").replaceAll('"', '""') + '"')
@@ -126,11 +126,15 @@ function summarize(records: SummaryRecord[]) {
   return lines.join("\n") + "\n";
 }
 
-export function createReport(root: string) {
+export function reportDirectory(root: string) {
   mkdirSync(root, { recursive: true });
-  const directory = mkdtempSync(
+  return mkdtempSync(
     join(root, new Date().toISOString().replaceAll(":", "-") + "-"),
   );
+}
+
+export function createReport(root: string) {
+  const directory = reportDirectory(root);
   const csv = join(directory, "results.csv");
   const jsonl = join(directory, "diagnostics.jsonl");
   const records: SummaryRecord[] = [];

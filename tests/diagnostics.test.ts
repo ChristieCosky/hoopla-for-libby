@@ -70,7 +70,11 @@ it.each([
     1,
     "Author matching rejection",
   ],
-  [[{ ...hit, title: "Other" }], 50, "Pagination limitation"],
+  [
+    [{ ...hit, title: "Other" }],
+    50,
+    "No qualifying match in retrieved candidates",
+  ],
 ] as const)(
   "classifies %j with %i total hits as %s",
   async (hits, found, failure) => {

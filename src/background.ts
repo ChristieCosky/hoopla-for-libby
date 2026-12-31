@@ -1,12 +1,12 @@
 import {
   LIST_LOOKUP,
-  matchBook,
   normalizeTitle,
   type Book,
   type CatalogTitle,
 } from "./book";
 import { cachedMatch, saveMatch } from "./cache";
 import { searchHoopla } from "./hoopla";
+import { retrieveBook } from "./retrieval";
 
 const MAX_SEARCHES = 3;
 type Port = browser.runtime.Port;
@@ -36,21 +36,16 @@ function startSearches() {
   }
 }
 
-async function lookup(
-  book: Book,
+async function scheduledSearch(
+  title: string,
   listener?: { port: Port; connected: boolean },
-  retry = false,
 ) {
-  if (!retry) {
-    const cached = await cachedMatch(book);
-    if (cached !== undefined) return cached;
-  }
-  if (listener && !listener.connected) return null;
-  const key = normalizeTitle(book.title);
+  if (listener && !listener.connected) return;
+  const key = normalizeTitle(title);
   let search = pending.get(key);
   if (!search) {
     search = {
-      title: book.title,
+      title,
       result: Promise.withResolvers<CatalogTitle[]>(),
       listeners: new Set(),
       neededByDetail: false,
@@ -74,8 +69,22 @@ async function lookup(
   }
   startSearches();
   const hits = await search.result.promise;
-  if (!search.started) return null;
-  const result = matchBook(book, hits);
+  if (search.started) return hits;
+}
+
+async function lookup(
+  book: Book,
+  listener?: { port: Port; connected: boolean },
+  retry = false,
+) {
+  if (!retry) {
+    const cached = await cachedMatch(book);
+    if (cached !== undefined) return cached;
+  }
+  const result = await retrieveBook(book, (title) =>
+    scheduledSearch(title, listener),
+  );
+  if (result === undefined) return null;
   const link = result && { titleId: result.titleId, formats: result.formats };
   await saveMatch(book, link);
   return link;

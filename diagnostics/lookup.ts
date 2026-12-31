@@ -6,14 +6,11 @@ import type { BenchmarkBook } from "./benchmark.ts";
 const maxRetries = 2;
 const maxBackoffMs = 30000;
 
-function retryDelayMs(header: string | null, retry: number) {
-  const requested =
-    header && /^\d+$/.test(header)
-      ? Number(header) * 1000
-      : header
-        ? Date.parse(header) - Date.now()
-        : 0;
-  return Math.max(1000 * 2 ** retry, requested || 0);
+function retryAfterMs(header: string | null) {
+  if (!header) return undefined;
+  if (/^\d+$/.test(header)) return Number(header) * 1000;
+  const date = Date.parse(header);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
 }
 
 function describeError(error: unknown) {
@@ -25,11 +22,16 @@ function describeError(error: unknown) {
   return "Invalid Hoopla response";
 }
 
-async function requestPage(request: ReturnType<typeof searchRequest>) {
+export async function requestPage(
+  request: ReturnType<typeof searchRequest>,
+  limits = { attempts: maxRetries + 1, minimumDelayMs: 0 },
+) {
   const attempts: {
     durationMs: number;
     error?: string;
     retryDelayMs?: number;
+    retryAfterMs?: number;
+    stopReason?: string;
   }[] = [];
   for (;;) {
     const started = performance.now();
@@ -43,16 +45,23 @@ async function requestPage(request: ReturnType<typeof searchRequest>) {
         error: describeError(error),
       };
       attempts.push(attempt);
-      if (
-        !(error instanceof HooplaHttpError) ||
-        error.status !== 429 ||
-        attempts.length > maxRetries
-      )
+      if (!(error instanceof HooplaHttpError) || error.status !== 429)
         return { page: null, attempts, error: attempt.error };
-      const delayMs = retryDelayMs(error.retryAfter, attempts.length - 1);
-      if (delayMs > maxBackoffMs)
+      const event = attempts[attempts.length - 1];
+      event.retryAfterMs = retryAfterMs(error.retryAfter);
+      const delayMs = Math.max(
+        limits.minimumDelayMs,
+        1000 * 2 ** (attempts.length - 1),
+        event.retryAfterMs ?? 0,
+      );
+      if (delayMs > maxBackoffMs || attempts.length >= limits.attempts) {
+        event.stopReason =
+          delayMs > maxBackoffMs
+            ? "Cooldown exceeds 30 seconds"
+            : "Rate limiting";
         return { page: null, attempts, error: attempt.error };
-      attempts[attempts.length - 1].retryDelayMs = delayMs;
+      }
+      event.retryDelayMs = delayMs;
       await wait(delayMs);
     }
   }
@@ -65,7 +74,7 @@ function classify(
 ) {
   if (!returned) return "No search results returned";
   const matchingTitles = decisions.filter((candidate) => candidate.titleMatch);
-  if (found > returned) return "Pagination limitation";
+  if (found > returned) return "No qualifying match in retrieved candidates";
   if (!matchingTitles.length) {
     if (decisions.some((candidate) => candidate.authorMatches))
       return "Title matching rejection";
@@ -91,7 +100,9 @@ export function assessLookup(
     ? null
     : page
       ? classify(decisions, page.returned, page.found)
-      : "API or network error";
+      : attempts.at(-1)?.stopReason
+        ? "Rate limiting"
+        : "API or network error";
   let details = error ?? "";
   if (page && !selected) {
     const reasons = [...decisions, ...page.excluded].flatMap(
@@ -113,6 +124,15 @@ export function assessLookup(
     attempts,
     found: page?.found ?? null,
     returned: page?.returned ?? null,
+    additionalResults: page
+      ? page.found >
+        request.variables.criteria.pagination.page *
+          request.variables.criteria.pagination.pageSize
+      : null,
+    knownFormatFound:
+      book.knownFormat && book.knownFormat !== "none" && page
+        ? !!match?.formats.includes(book.knownFormat)
+        : null,
     candidates: decisions,
     excluded: page?.excluded ?? [],
     selected,
