@@ -1,12 +1,14 @@
-# Hoopla for Libby
+# Hoopla for Libby 0.2.0
 
 This Firefox Manifest V3 extension checks Hoopla for ebooks and audiobooks on [Libby](https://libbyapp.com/). List indicators appear to the left of the library icon. Click a gray H to check availability or a blue H to open a match. On details, the extension adds a Hoopla row below Borrow, Place Hold or Notify Me. Click the row to open a blue H match in a new tab or retry a gray H with a cross or exclamation point. The row is disabled while the spinner is visible.
 
-The extension checks saved tag lists and details automatically. Search, popular and curated lists only send titles when you click an indicator. It compares titles and authors locally and shows available formats in the tooltip. It uses anonymous requests and needs no Hoopla account or configuration.
+The extension checks saved tag lists and details automatically. On search, popular and curated lists, it checks a book when you click its indicator. It sends the book title to Hoopla and may send the main title and primary author in one follow-up search. It compares titles and authors locally and shows available formats in the tooltip. Requests omit credentials and cookies.
+
+Either an ebook or an audiobook can match regardless of the format in Libby. When both are found, the extension links to the ebook. Availability means a match in Hoopla’s catalog. Borrowing depends on your library.
 
 ## Install and run
 
-Use Firefox 140 or later, Node.js 22.13 or later, and npm. From the repository root run
+Use Firefox 140 or later on desktop. The Android manifest minimum is Firefox 142. For the verified build environment, see the reviewer notes below. From the repository root run
 
 ```sh
 npm ci
@@ -17,35 +19,38 @@ npm run build
 2. Select **Load Temporary Add-on** and choose `dist/manifest.json`.
 3. Reload any open Libby tabs and open a book detail page. Firefox removes the temporary extension when it quits.
 
-## Notes to Reviewer
+## Notes to reviewer
 
-This extension is written in TypeScript and bundled using esbuild.
+The source ZIP contains the readable TypeScript and CSS, manifest, compiler configuration, build script and locked npm dependencies. The build uses TypeScript for type checking and esbuild for bundling. The source ZIP supports the production build. The full development repository also contains the test suite and diagnostic tools.
 
-**Build environment:**
-- Operating system: Windows, macOS, or Linux
-- Node.js: 22.13 or later
-- npm: Included with Node.js
+### Build environment
 
-**Build instructions:**
+- Verified on Windows x64, build 10.0.26300, with 32 logical processors, about 32 GiB RAM and over 35 GB free disk space.
+- Node.js 26.15.1 and npm 11.21.3. Install Node.js from [nodejs.org](https://nodejs.org/) and check the versions with `node --version` and `npm --version`. If needed, install the verified npm version with `npm install --global npm@11.21.3`.
+- The lockfile selects TypeScript 5.9.3 and esbuild 0.27.7. No global TypeScript or esbuild installation is needed.
 
-1. Install Node.js 22.13 or later from https://nodejs.org/.
-2. Extract the submitted source ZIP.
-3. Open a terminal in the extracted directory.
-4. Run `npm ci` to install the dependencies specified in `package-lock.json`.
-5. Run `npm run build` to type-check and bundle the extension.
-6. The resulting extension files are generated in `dist/`.
+### Reproduce the extension
 
-The build script is defined in `package.json` and executes TypeScript validation followed by `build.mjs`, which uses esbuild.
+Extract the source ZIP into an empty directory. Open a terminal at the archive root, where `package.json` is located, and run
 
-The source archive contains the original TypeScript source files, build scripts, dependency lockfile, and README.
+```sh
+npm ci
+npm run build
+```
 
-The extension makes anonymous requests to Hoopla's catalog API. No Hoopla account, test credentials, or configuration is required.
+The five files in `dist/` are `manifest.json`, `background.js`, `content.js`, `row.css` and `assets/hoopla-for-libby.svg`. Compare them with the same paths in the extension ZIP.
 
+### Review the behavior
+
+The extension reads titles, author credits and formats from Libby. It uses local storage for lookup results and a rate-limit deadline. The only remote API is Hoopla’s catalog search. The manifest declares website content transmission. A Libby session is useful for testing saved tags. No Hoopla account or test credentials are needed.
+
+Each uncached lookup searches the full title first. A successful miss with a subtitle, parenthetical extension, recognized edition qualifier or additional results can trigger one distinct main-title-plus-author query. A qualifying match ends the lookup. Across tabs, the scheduler allows three concurrent requests with at least 500 ms between starts. HTTP 429 pauses new searches for the requested interval or 60 seconds when the header is absent or invalid. Cached results remain usable. Users can retry manually after the pause.
 
 ## Development
 
 - `npm run dev` watches TypeScript and CSS and writes bundles to `dist/`. Restart the watcher after manifest changes. Use **Reload** in `about:debugging` and refresh Libby after edits.
 - `npm run build` type-checks and bundles the extension with esbuild.
+- `npm run package` builds both ZIPs using the system `tar` with ZIP support (bsdtar on Windows and macOS).
 - `npm test` runs Vitest with mocked network responses and small DOM fixtures.
 - `npm run lint` runs ESLint.
 - `npm run format` applies Prettier.
@@ -79,15 +84,15 @@ Each run updates three files after every lookup in a timestamped directory under
 
 The search covers page one. A miss leaves catalog presence uncertain. The additional-results flag indicates unseen hits without attributing a miss to pagination. The current search requests all titles and has no local availability filter, so availability rejection cannot be inferred.
 
-Both local directories are ignored by Git. Package only `dist/` for the extension. For source submissions use the extension sources, manifest, build scripts and dependency files, excluding diagnostics and tests.
+Both local directories are ignored by Git. The packaging command includes only the five runtime files in the extension ZIP. The separate source submission excludes diagnostics and tests.
 
 ### Targeted retrieval experiments
 
 Use a capture to reuse the original page or a CSV for a fresh search. The title filter must identify exactly one book. These commands send live requests for the selected book.
 
 ```sh
-npm run experiment -- diagnostics/reports/2026-12-30T21-21-46.128Z-iD0vGK/diagnostics.jsonl --title "Seeking Wisdom" --compare
-npm run experiment -- diagnostics/input/libbytag-hoopla---titles.csv --title "Seeking Wisdom" --strategy main-author
+npm run experiment -- diagnostics/reports/<run-directory>/diagnostics.jsonl --title "A Title" --compare
+npm run experiment -- diagnostics/input/libbytag-hoopla---titles.csv --title "A Title" --strategy main-author
 ```
 
 The default order is `original`, `main-author`, `main`, `full-author`, then `pages`. Repeat `--strategy` to select a subset. Equivalent queries share one request. Pagination uses the original first page to determine whether pages two and three are needed. The default stops on the first match. Use `--compare` to continue within the budget.

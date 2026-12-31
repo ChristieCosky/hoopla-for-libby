@@ -1,5 +1,7 @@
 import { build, context } from "esbuild";
-import { copyFile } from "node:fs/promises";
+import { copyFile, mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import manifest from "./manifest.json" with { type: "json" };
 const options = {
   entryPoints: ["src/background.ts", "src/content.ts", "src/row.css"],
   outdir: "dist",
@@ -13,4 +15,9 @@ if (process.argv.includes("--watch")) {
 } else {
   await build(options);
 }
-await copyFile("manifest.json", "dist/manifest.json");
+for (const icon of new Set(Object.values(manifest.icons))) {
+  const destination = join(options.outdir, icon);
+  await mkdir(dirname(destination), { recursive: true });
+  await copyFile(join("src", icon), destination);
+}
+await copyFile("manifest.json", join(options.outdir, "manifest.json"));
